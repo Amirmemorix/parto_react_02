@@ -1,0 +1,199 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum InventoryUnit {
+  COUNT
+  KG
+}
+
+// ============== مدل‌های احراز هویت ==============
+
+model User {
+  id        Int      @id @default(autoincrement())
+  username  String   @unique
+  password  String
+  fullName  String
+  role      String   @default("admin") // admin, manager, viewer
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  sessions  Session[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  token     String   @unique
+  isActive  Boolean  @default(true)
+  loginAt   DateTime @default(now())
+  logoutAt  DateTime?
+  createdAt DateTime @default(now())
+  
+  @@index([token])
+  @@index([userId])
+}
+
+model AppSettings {
+  id       Int     @id @default(autoincrement())
+  cafeName String?
+}
+
+model Product {
+  id        Int      @id @default(autoincrement())
+  name      String
+  sku       String?  @unique
+  price     Int
+  stock     Int      @default(0)
+  createdAt DateTime @default(now())
+  
+  recipes   ProductRecipe[] 
+}
+
+model InventoryItem {
+  id             Int           @id @default(autoincrement())
+  name           String
+  unit           InventoryUnit
+  quantityCount  BigInt?
+  quantityGrams  BigInt?
+  sellingPrice Int @default(0)
+  createdAt      DateTime      @default(now())
+  
+  recipes        ProductRecipe[]
+}
+
+// ✅ فقط یک بار مدل ProductRecipe را تعریف کنید
+model ProductRecipe {
+  id        Int         @id @default(autoincrement())
+  
+  productId Int
+  product   Product     @relation(fields: [productId], references: [id])
+
+  inventoryItemId Int
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+
+  requiredAmount BigInt
+  isOverhead Boolean @default(false)
+  isOptional Boolean @default(false)   // ✅ مواد اختیاری
+  
+  @@unique([productId, inventoryItemId])
+}
+
+model Debt {
+  id          Int      @id @default(autoincrement())
+  customerName String   // نام مشتری
+  phone       String?   // شماره تماس (اختیاری)
+  amount      Int      // مبلغ کل نسیه
+  paidAmount  Int      @default(0) // مبلغ تسویه شده
+  remainingAmount Int   // مبلغ باقی‌مانده (با @updatedAt به‌روز می‌شود)
+  description String?   // توضیحات (مثلاً بابت چه خریدهایی)
+  items       String?   // JSON آیتم‌های خریداری شده
+  status      String   @default("active") // active, partially_paid, paid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("debts")
+}
+
+// ============== مدل‌های مدیریت کارکنان ==============
+
+model Staff {
+  id            Int         @id @default(autoincrement())
+  fullName      String
+  phone         String?
+  email         String?
+  position      String
+  hourlyWage    Int         @default(0)
+  monthlySalary Int         @default(0)
+  payType       String      @default("hourly")
+  hireDate      DateTime    @default(now())
+  isActive      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  
+  attendances   Attendance[]
+  salaries      Salary[]     // ✅ اضافه شد
+}
+
+model Shift {
+  id          Int      @id @default(autoincrement())
+  name        String
+  startTime   String
+  endTime     String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  
+  attendances Attendance[]
+}
+
+model Attendance {
+  id          Int      @id @default(autoincrement())
+  staffId     Int
+  staff       Staff    @relation(fields: [staffId], references: [id])
+  shiftId     Int
+  shift       Shift    @relation(fields: [shiftId], references: [id])
+  date        DateTime @default(now())
+  checkIn     DateTime
+  checkOut    DateTime?
+  workHours   Float?
+  status      String   @default("present")
+  note        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Salary {
+  id          Int      @id @default(autoincrement())
+  staffId     Int
+  staff       Staff    @relation(fields: [staffId], references: [id])
+  year        Int
+  month       Int
+  totalHours  Float
+  baseAmount  Int
+  bonus       Int      @default(0)
+  deduction   Int      @default(0)
+  netAmount   Int
+  status      String   @default("pending")
+  paidAt      DateTime?
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ============== مدل‌های فروش (برای گزارشات) ==============
+
+model Sale {
+  id            Int       @id @default(autoincrement())
+  invoiceNumber String    @unique
+  totalAmount   Int
+  paymentMethod String    // cash, card, cart, debt
+  customerName  String?   // برای نسیه‌ها
+  shiftId       Int?      // شیفت ثبت فروش
+  shiftName     String?   // نام شیفت (برای گزارش)
+  cashierName   String?   // نام کاربر ثبت‌کننده
+  items         String?   // JSON آیتم‌ها (برای پشتیبان)
+  createdAt     DateTime  @default(now())
+  
+  saleItems     SaleItem[]
+}
+
+model SaleItem {
+  id        Int      @id @default(autoincrement())
+  saleId    Int
+  sale      Sale     @relation(fields: [saleId], references: [id])
+  productId Int?
+  name      String
+  quantity  Float
+  price     Int
+  total     Int
+  type      String   // "product" یا "inventory"
+  createdAt DateTime @default(now())
+}

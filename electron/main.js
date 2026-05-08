@@ -1093,42 +1093,53 @@ ipcMain.handle('getSalesReports', async (_e, filters) => {
 
 // ایجاد فاکتور جدید
 // در createSale هندلر
+// ============== SALES (ثبت فاکتور) ==============
+
 ipcMain.handle('createSale', async (_e, data) => {
-  const prisma = await getPrisma()
+  console.log('[createSale] received data:', JSON.stringify(data, null, 2))
   
-  // دریافت شیفت فعلی (می‌توانید از یک متغیر سراسری یا از ورودی بگیرید)
-  const currentShift = data.shiftName || null
-  
-  const invoiceNumber = `INV-${Date.now()}-${Math.floor(Math.random() * 1000)}`
-  
-  const sale = await prisma.sale.create({
-    data: {
-      invoiceNumber: invoiceNumber,
-      totalAmount: data.totalAmount,
-      paymentMethod: data.paymentMethod,
-      customerName: data.customerName || null,
-      shiftName: currentShift, // ذخیره نام شیفت
-      items: JSON.stringify(data.items),
-      cashierName: data.cashierName || null,
-    }
-  })
-  
-  // ثبت آیتم‌های فروش
-  for (const item of data.items) {
-    await prisma.saleItem.create({
+  try {
+    const prisma = await getPrisma()
+    
+    const invoiceNumber = `INV-${Date.now()}-${Math.floor(Math.random() * 1000)}`
+    
+    console.log('[createSale] invoiceNumber:', invoiceNumber)
+    
+    const sale = await prisma.sale.create({
       data: {
-        saleId: sale.id,
-        productId: item.type === "product" ? Number(item.id) : null,
-        name: item.name,
-        quantity: item.quantity,
-        price: item.price,
-        total: item.total,
-        type: item.type
+        invoiceNumber: invoiceNumber,
+        totalAmount: data.totalAmount,
+        paymentMethod: data.paymentMethod,
+        customerName: data.customerName || null,
+        shiftName: data.shiftName || null,
+        items: JSON.stringify(data.items),
+        cashierName: data.cashierName || null,
       }
     })
+    
+    console.log('[createSale] sale created:', sale.id)
+    
+    for (const item of data.items) {
+      await prisma.saleItem.create({
+        data: {
+          saleId: sale.id,
+          productId: item.type === "product" ? Number(item.id) : null,
+          name: item.name,
+          quantity: item.quantity,
+          price: item.price,
+          total: item.total,
+          type: item.type
+        }
+      })
+    }
+    
+    console.log('[createSale] sale items created successfully')
+    return { success: true, sale }
+    
+  } catch (error) {
+    console.error('[createSale] error:', error)
+    return { success: false, error: error.message }
   }
-  
-  return { success: true, sale }
 })
 
 app.whenReady().then(() => {

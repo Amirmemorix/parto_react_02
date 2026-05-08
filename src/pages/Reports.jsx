@@ -46,10 +46,14 @@ ChartJS.register(
 
 export default function Reports() {
   const [loading, setLoading] = useState(true)
-  const [dateRange, setDateRange] = useState({
-    start: moment().subtract(30, 'days').format('jYYYY-jMM-jDD'),
-    end: moment().format('jYYYY-jMM-jDD')
-  })
+  const [dateRange, setDateRange] = useState(() => {
+  const today = moment()
+  const monthAgo = moment().subtract(30, 'days')
+  return {
+    start: monthAgo.format('jYYYY-jMM-jDD'),
+    end: today.format('jYYYY-jMM-jDD')
+  }
+})
   const [stats, setStats] = useState({
     totalSales: 0,
     totalOrders: 0,
@@ -63,44 +67,96 @@ export default function Reports() {
   const [dailySales, setDailySales] = useState([])
   const [topProducts, setTopProducts] = useState([])
   const [shiftSales, setShiftSales] = useState([])
+  const [error, setError] = useState(null)
 
   // تبدیل تاریخ شمسی به میلادی برای ارسال به سرور
-  function convertJalaliToGregorian(jalaliDate) {
-    const [year, month, day] = jalaliDate.split('-')
+  // تبدیل تاریخ شمسی به میلادی برای ارسال به سرور
+function convertJalaliToGregorian(jalaliDate) {
+  try {
+    // حذف اعداد فارسی و تبدیل به انگلیسی
+    const persianNumbers = /[۰-۹]/g
+    const englishNumbers = {
+      '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4',
+      '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9'
+    }
+    
+    let cleanedDate = jalaliDate
+    if (persianNumbers.test(cleanedDate)) {
+      cleanedDate = cleanedDate.replace(persianNumbers, (char) => englishNumbers[char])
+    }
+    
+    const [year, month, day] = cleanedDate.split('-')
+    
+    // ساخت تاریخ میلادی از تاریخ شمسی
     const gregorian = moment(`${year}/${month}/${day}`, 'jYYYY/jMM/jDD').toDate()
+    
+    // بررسی معتبر بودن تاریخ
+    if (isNaN(gregorian.getTime())) {
+      console.error('[Reports] تاریخ نامعتبر:', jalaliDate)
+      return new Date()
+    }
+    
     return gregorian
+  } catch (err) {
+    console.error('[Reports] خطا در تبدیل تاریخ:', err)
+    return new Date()
   }
-
+}
   useEffect(() => {
     loadReports()
   }, [dateRange])
 
   async function loadReports() {
     setLoading(true)
+    setError(null)
+    
     try {
       const startGregorian = convertJalaliToGregorian(dateRange.start)
       const endGregorian = convertJalaliToGregorian(dateRange.end)
       
+      const startDateStr = startGregorian.toISOString().split('T')[0]
+      const endDateStr = endGregorian.toISOString().split('T')[0]
+      
+      console.log('[Reports] ====== شروع بارگذاری گزارشات ======')
+      console.log('[Reports] تاریخ شمسی شروع:', dateRange.start)
+      console.log('[Reports] تاریخ شمسی پایان:', dateRange.end)
+      console.log('[Reports] تاریخ میلادی شروع:', startDateStr)
+      console.log('[Reports] تاریخ میلادی پایان:', endDateStr)
+      
       const res = await window.api.getSalesReports({
-        startDate: startGregorian.toISOString().split('T')[0],
-        endDate: endGregorian.toISOString().split('T')[0]
+        startDate: startDateStr,
+        endDate: endDateStr
       })
       
-      if (res.success) {
+      console.log('[Reports] پاسخ دریافتی از سرور:', res)
+      
+      if (res && res.success) {
+        console.log('[Reports] تعداد فروش‌ها:', res.stats?.totalOrders || 0)
+        console.log('[Reports] مبلغ کل فروش:', res.stats?.totalSales || 0)
+        console.log('[Reports] تعداد محصولات پر فروش:', res.topProducts?.length || 0)
+        
         setStats(res.stats)
+        
         // تبدیل تاریخ‌های میلادی به شمسی برای نمایش
-        const jalaliDailySales = res.dailySales.map(item => ({
+        const jalaliDailySales = (res.dailySales || []).map(item => ({
           ...item,
           date: moment(item.date).format('jYYYY/jMM/jDD')
         }))
         setDailySales(jalaliDailySales)
-        setTopProducts(res.topProducts)
-        setShiftSales(res.shiftSales)
+        setTopProducts(res.topProducts || [])
+        setShiftSales(res.shiftSales || [])
+        
+        console.log('[Reports] گزارشات با موفقیت بارگذاری شد')
+      } else {
+        console.error('[Reports] خطا در پاسخ سرور:', res?.error || 'نامشخص')
+        setError(res?.error || 'خطا در دریافت گزارشات')
       }
     } catch (err) {
-      console.error(err)
+      console.error('[Reports] خطا:', err)
+      setError(err.message || 'خطا در ارتباط با سرور')
     } finally {
       setLoading(false)
+      console.log('[Reports] ====== پایان بارگذاری گزارشات ======')
     }
   }
 
@@ -125,10 +181,10 @@ export default function Reports() {
     datasets: [
       {
         data: [
-          stats.paymentBreakdown.cash,
-          stats.paymentBreakdown.card,
-          stats.paymentBreakdown.cart,
-          stats.paymentBreakdown.debt
+          stats.paymentBreakdown?.cash || 0,
+          stats.paymentBreakdown?.card || 0,
+          stats.paymentBreakdown?.cart || 0,
+          stats.paymentBreakdown?.debt || 0
         ],
         backgroundColor: [
           'rgba(16, 185, 129, 0.8)',
@@ -143,11 +199,11 @@ export default function Reports() {
 
   // نمودار محصولات پر فروش
   const productsChartData = {
-    labels: topProducts.map(p => p.name.length > 15 ? p.name.slice(0, 15) + '...' : p.name),
+    labels: topProducts.map(p => p.name?.length > 15 ? p.name.slice(0, 15) + '...' : p.name || 'نامشخص'),
     datasets: [
       {
         label: 'تعداد فروش',
-        data: topProducts.map(p => p.quantity),
+        data: topProducts.map(p => p.quantity || 0),
         backgroundColor: 'rgba(59, 130, 246, 0.5)',
         borderColor: 'rgb(59, 130, 246)',
         borderWidth: 2,
@@ -157,11 +213,11 @@ export default function Reports() {
 
   // نمودار فروش شیفت‌ها
   const shiftChartData = {
-    labels: shiftSales.map(s => s.name),
+    labels: shiftSales.map(s => s.name || 'نامشخص'),
     datasets: [
       {
         label: 'فروش (تومان)',
-        data: shiftSales.map(s => s.amount),
+        data: shiftSales.map(s => s.amount || 0),
         backgroundColor: 'rgba(139, 92, 246, 0.5)',
         borderColor: 'rgb(139, 92, 246)',
         borderWidth: 2,
@@ -272,6 +328,13 @@ export default function Reports() {
         </div>
       </div>
 
+      {/* نمایش خطا */}
+      {error && (
+        <div className="mb-6 rounded-2xl border border-red-500/20 bg-red-500/10 p-4">
+          <p className="text-red-400 text-sm">❌ خطا: {error}</p>
+        </div>
+      )}
+
       {loading ? (
         <div className="flex items-center justify-center h-96">
           <div className="text-center">
@@ -288,7 +351,7 @@ export default function Reports() {
                 <div>
                   <div className="text-xs text-zinc-400">کل فروش</div>
                   <div className="text-2xl font-bold text-emerald-400 mt-1">
-                    {stats.totalSales.toLocaleString()} تومان
+                    {stats.totalSales?.toLocaleString() || 0} تومان
                   </div>
                 </div>
                 <IoCashOutline className="text-emerald-400 text-3xl opacity-50" />
@@ -300,7 +363,7 @@ export default function Reports() {
                 <div>
                   <div className="text-xs text-zinc-400">تعداد سفارشات</div>
                   <div className="text-2xl font-bold text-blue-400 mt-1">
-                    {stats.totalOrders.toLocaleString()}
+                    {stats.totalOrders?.toLocaleString() || 0}
                   </div>
                 </div>
                 <IoReceiptOutline className="text-blue-400 text-3xl opacity-50" />
@@ -312,7 +375,7 @@ export default function Reports() {
                 <div>
                   <div className="text-xs text-zinc-400">میانگین هر فاکتور</div>
                   <div className="text-2xl font-bold text-purple-400 mt-1">
-                    {stats.averageOrderValue.toLocaleString()} تومان
+                    {stats.averageOrderValue?.toLocaleString() || 0} تومان
                   </div>
                 </div>
                 <IoTrendingUp className="text-purple-400 text-3xl opacity-50" />
@@ -324,10 +387,10 @@ export default function Reports() {
                 <div>
                   <div className="text-xs text-zinc-400">سود تخمینی</div>
                   <div className="text-2xl font-bold text-orange-400 mt-1">
-                    {stats.totalProfit.toLocaleString()} تومان
+                    {stats.totalProfit?.toLocaleString() || 0} تومان
                   </div>
                   <div className="text-xs text-zinc-500 mt-1">
-                    هزینه: {stats.totalCost.toLocaleString()} تومان
+                    هزینه: {stats.totalCost?.toLocaleString() || 0} تومان
                   </div>
                 </div>
                 <IoPieChartOutline className="text-orange-400 text-3xl opacity-50" />
@@ -341,10 +404,19 @@ export default function Reports() {
               <div className="flex items-center gap-2 mb-4">
                 <IoStatsChart className="text-emerald-400" />
                 <h3 className="text-base font-bold text-white">روند فروش روزانه</h3>
+                {dailySales.length === 0 && (
+                  <div className="mr-auto text-xs text-zinc-500">هیچ داده‌ای موجود نیست</div>
+                )}
               </div>
-              <div className="h-80">
-                <Bar data={dailyChartData} options={chartOptions} />
-              </div>
+              {dailySales.length > 0 ? (
+                <div className="h-80">
+                  <Bar data={dailyChartData} options={chartOptions} />
+                </div>
+              ) : (
+                <div className="h-80 flex items-center justify-center text-zinc-500">
+                  داده‌ای برای نمایش وجود ندارد
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
@@ -364,30 +436,42 @@ export default function Reports() {
               <div className="flex items-center gap-2 mb-4">
                 <IoRestaurantOutline className="text-blue-400" />
                 <h3 className="text-base font-bold text-white">محصولات پر فروش</h3>
-                {stats.mostSoldProduct.name && (
+                {stats.mostSoldProduct?.name && (
                   <div className="mr-auto text-xs text-emerald-400">
                     رکورد: {stats.mostSoldProduct.name} ({stats.mostSoldProduct.quantity} عدد)
                   </div>
                 )}
               </div>
-              <div className="h-80">
-                <Bar data={productsChartData} options={chartOptions} />
-              </div>
+              {topProducts.length > 0 ? (
+                <div className="h-80">
+                  <Bar data={productsChartData} options={chartOptions} />
+                </div>
+              ) : (
+                <div className="h-80 flex items-center justify-center text-zinc-500">
+                  داده‌ای برای نمایش وجود ندارد
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
               <div className="flex items-center gap-2 mb-4">
                 <IoTimeOutline className="text-orange-400" />
                 <h3 className="text-base font-bold text-white">فروش بر اساس شیفت</h3>
-                {stats.bestShift.name && (
+                {stats.bestShift?.name && (
                   <div className="mr-auto text-xs text-emerald-400">
                     شیفت برتر: {stats.bestShift.name}
                   </div>
                 )}
               </div>
-              <div className="h-80">
-                <Bar data={shiftChartData} options={chartOptions} />
-              </div>
+              {shiftSales.length > 0 ? (
+                <div className="h-80">
+                  <Bar data={shiftChartData} options={chartOptions} />
+                </div>
+              ) : (
+                <div className="h-80 flex items-center justify-center text-zinc-500">
+                  داده‌ای برای نمایش وجود ندارد
+                </div>
+              )}
             </div>
           </div>
 
@@ -410,13 +494,17 @@ export default function Reports() {
                   {topProducts.map((product, idx) => (
                     <tr key={idx} className="border-t border-white/10 hover:bg-white/[0.03]">
                       <td className="p-4 text-zinc-100 font-medium">{product.name}</td>
-                      <td className="p-4 text-emerald-400">{product.quantity.toLocaleString()}</td>
-                      <td className="p-4 text-white">{product.totalAmount.toLocaleString()} تومان</td>
-                      <td className="p-4 text-zinc-400">{Math.round(product.totalAmount / product.quantity).toLocaleString()} تومان</td>
+                      <td className="p-4 text-emerald-400">{product.quantity?.toLocaleString() || 0}</td>
+                      <td className="p-4 text-white">{product.totalAmount?.toLocaleString() || 0} تومان</td>
+                      <td className="p-4 text-zinc-400">{Math.round((product.totalAmount || 0) / (product.quantity || 1)).toLocaleString()} تومان</td>
                     </tr>
                   ))}
                   {topProducts.length === 0 && (
-                    <tr><td colSpan={4} className="p-10 text-center text-zinc-400">داده‌ای برای نمایش وجود ندارد</td></tr>
+                    <tr>
+                      <td colSpan={4} className="p-10 text-center text-zinc-400">
+                        داده‌ای برای نمایش وجود ندارد
+                      </td>
+                    </tr>
                   )}
                 </tbody>
               </table>

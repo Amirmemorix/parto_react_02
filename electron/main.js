@@ -1142,6 +1142,67 @@ ipcMain.handle('createSale', async (_e, data) => {
   }
 })
 
+// ============== CUSTOMERS (مشتریان) ==============
+
+// دریافت لیست مشتریان
+ipcMain.handle('customers:list', async () => {
+  const prisma = await getPrisma()
+  return prisma.customer.findMany({
+    orderBy: { id: 'desc' },
+    include: { debts: true, purchases: true }
+  })
+})
+
+// دریافت یک مشتری
+ipcMain.handle('customers:getById', async (_e, id) => {
+  const prisma = await getPrisma()
+  return prisma.customer.findUnique({
+    where: { id: Number(id) },
+    include: { debts: true, purchases: { orderBy: { createdAt: 'desc' } } }
+  })
+})
+
+// ایجاد مشتری جدید
+ipcMain.handle('customers:create', async (_e, data) => {
+  const prisma = await getPrisma()
+  return prisma.customer.create({
+    data: {
+      fullName: String(data.fullName).trim(),
+      phone: String(data.phone).trim(),
+      email: data.email || null,
+      address: data.address || null,
+      birthDate: data.birthDate ? new Date(data.birthDate) : null,
+      note: data.note || null
+    }
+  })
+})
+
+// ویرایش مشتری
+ipcMain.handle('customers:update', async (_e, id, data) => {
+  const prisma = await getPrisma()
+  return prisma.customer.update({
+    where: { id: Number(id) },
+    data: {
+      fullName: String(data.fullName).trim(),
+      phone: String(data.phone).trim(),
+      email: data.email || null,
+      address: data.address || null,
+      birthDate: data.birthDate ? new Date(data.birthDate) : null,
+      note: data.note || null
+    }
+  })
+})
+
+// حذف مشتری
+ipcMain.handle('customers:delete', async (_e, id) => {
+  const prisma = await getPrisma()
+  
+  // حذف سوابق مرتبط
+  await prisma.customerPurchase.deleteMany({ where: { customerId: Number(id) } })
+  
+  return prisma.customer.delete({ where: { id: Number(id) } })
+})
+
 app.whenReady().then(() => {
   console.log('[main] app.whenReady')
   createWindow()

@@ -88,6 +88,8 @@ model ProductRecipe {
 
 model Debt {
   id          Int      @id @default(autoincrement())
+  customerId  Int?
+  customer    Customer? @relation(fields: [customerId], references: [id])
   customerName String   // نام مشتری
   phone       String?   // شماره تماس (اختیاری)
   amount      Int      // مبلغ کل نسیه
@@ -172,6 +174,7 @@ model Salary {
 
 model Sale {
   id            Int       @id @default(autoincrement())
+  customerId    Int?
   invoiceNumber String    @unique
   totalAmount   Int
   paymentMethod String    // cash, card, cart, debt
@@ -196,4 +199,38 @@ model SaleItem {
   total     Int
   type      String   // "product" یا "inventory"
   createdAt DateTime @default(now())
+}
+
+// ============== مدل‌های مدیریت مشتریان (CRM) ==============
+
+model Customer {
+  id            Int       @id @default(autoincrement())
+  fullName      String
+  phone         String    @unique
+  email         String?
+  address       String?
+  birthDate     DateTime?
+  level         String    @default("bronze") // bronze, silver, gold, diamond
+  discount      Int       @default(0) // درصد تخفیف
+  totalSpent    Int       @default(0) // کل خرید
+  totalOrders   Int       @default(0) // تعداد سفارشات
+  lastPurchase  DateTime?
+  note          String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  debts         Debt[]
+  purchases     CustomerPurchase[]
+}
+
+// خریدهای مشتری (برای تاریخچه)
+model CustomerPurchase {
+  id            Int       @id @default(autoincrement())
+  customerId    Int
+  customer      Customer  @relation(fields: [customerId], references: [id])
+  saleId        Int?      // ارجاع به فاکتور
+  amount        Int       // مبلغ خرید
+  discountUsed  Int       @default(0) // تخفیف اعمال شده
+  createdAt     DateTime  @default(now())
 }

@@ -16,12 +16,14 @@ import {
   IoCashOutline,
   IoCardOutline,
   IoWalletOutline,
-  IoPeopleOutline
+  IoPeopleOutline,
+  IoPersonOutline
 } from "react-icons/io5"
 
 export default function Sales() {
   const [products, setProducts] = useState([])
   const [inventory, setInventory] = useState([])
+  const [customers, setCustomers] = useState([])
   const [cart, setCart] = useState([])
   const [searchTerm, setSearchTerm] = useState("")
   const [loading, setLoading] = useState(false)
@@ -31,12 +33,16 @@ export default function Sales() {
   const [activeTab, setActiveTab] = useState("products")
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [showDebtsListModal, setShowDebtsListModal] = useState(false)
+  const [showCustomerSelectModal, setShowCustomerSelectModal] = useState(false)
   const [debtsList, setDebtsList] = useState([])
   const [debtsLoading, setDebtsLoading] = useState(false)
+  const [selectedCustomer, setSelectedCustomer] = useState(null)
+  const [customerSearchTerm, setCustomerSearchTerm] = useState("")
 
   useEffect(() => {
     loadProducts()
     loadInventory()
+    loadCustomers()
     loadDebtsList()
   }, [])
 
@@ -55,6 +61,15 @@ export default function Sales() {
       if (res?.ok) {
         setInventory(res.data || [])
       }
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  async function loadCustomers() {
+    try {
+      const res = await window.api.customersList()
+      setCustomers(res || [])
     } catch (err) {
       console.error(err)
     }
@@ -79,6 +94,13 @@ export default function Sales() {
     })
     setSelectedOptions(defaultOptions)
     setCustomizeModal(true)
+  }
+
+  // محاسبه قیمت با تخفیف مشتری
+  function calculateDiscountedPrice(originalPrice) {
+    if (!selectedCustomer) return originalPrice
+    const discountPercent = selectedCustomer.discount || 0
+    return Math.round(originalPrice * (100 - discountPercent) / 100)
   }
 
   // ============== فروش مستقیم از انبار ==============
@@ -309,6 +331,7 @@ export default function Sales() {
     })
 
     finalPrice = Math.max(0, finalPrice)
+    finalPrice = calculateDiscountedPrice(finalPrice)
 
     const cartItem = {
       id: selectedProduct.id,
@@ -432,6 +455,18 @@ export default function Sales() {
     }
     setShowPaymentModal(true)
   }
+
+  // ============== انتخاب مشتری ==============
+
+  function openCustomerSelectModal() {
+    setCustomerSearchTerm("")
+    setShowCustomerSelectModal(true)
+  }
+
+  const filteredCustomers = customers.filter(c =>
+    c.fullName.includes(customerSearchTerm) ||
+    c.phone.includes(customerSearchTerm)
+  )
 
   // ============== نسیه (Debt) ==============
 
@@ -581,10 +616,12 @@ export default function Sales() {
 
       const totalAmount = subtotal
 
-      // ✅ ثبت فاکتور در دیتابیس
+      // ثبت فاکتور در دیتابیس
       const saleData = {
         totalAmount: totalAmount,
         paymentMethod: method,
+        customerId: selectedCustomer?.id || null,
+        customerName: selectedCustomer?.fullName || null,
         items: cart.map(item => ({
           id: item.id,
           name: item.name,
@@ -593,8 +630,7 @@ export default function Sales() {
           total: item.price * (item.unit === "KG" ? 1 : item.quantity),
           type: item.isInventoryItem ? "inventory" : "product",
           removedItems: item.removedItems || []
-        })),
-        customerName: method === "debt" ? debtInfo?.customerName : null
+        }))
       }
 
       await window.api.createSale(saleData)
@@ -662,8 +698,10 @@ export default function Sales() {
       })
 
       setCart([])
+      setSelectedCustomer(null)
       await loadInventory()
       await loadProducts()
+      await loadCustomers()
 
     } catch (err) {
       Swal.fire({
@@ -765,27 +803,33 @@ export default function Sales() {
         <div className="flex-1 overflow-auto no-scrollbar">
           {activeTab === "products" && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-              {filteredProducts.map((product) => (
-                <button
-                  key={product.id}
-                  onClick={async () => {
-                    const recipes = await getProductWithRecipes(product.id)
-                    const productWithRecipes = { ...product, recipes }
-                    openCustomizeModal(productWithRecipes)
-                  }}
-                  className="rounded-2xl border border-white/10 bg-gradient-to-br from-white/5 to-transparent p-4 text-right hover:border-blue-500/50 hover:bg-white/10 transition-all duration-200"
-                >
-                  <div className="mb-3">
-                    <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-blue-500/30 to-purple-500/30 flex items-center justify-center">
-                      <IoCafeOutline className="text-blue-400 text-xl" />
+              {filteredProducts.map((product) => {
+                const discountedPrice = calculateDiscountedPrice(product.price)
+                return (
+                  <button
+                    key={product.id}
+                    onClick={async () => {
+                      const recipes = await getProductWithRecipes(product.id)
+                      const productWithRecipes = { ...product, recipes }
+                      openCustomizeModal(productWithRecipes)
+                    }}
+                    className="rounded-2xl border border-white/10 bg-gradient-to-br from-white/5 to-transparent p-4 text-right hover:border-blue-500/50 hover:bg-white/10 transition-all duration-200"
+                  >
+                    <div className="mb-3">
+                      <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-blue-500/30 to-purple-500/30 flex items-center justify-center">
+                        <IoCafeOutline className="text-blue-400 text-xl" />
+                      </div>
                     </div>
-                  </div>
-                  <div className="font-bold text-white text-sm mb-1 line-clamp-2">{product.name}</div>
-                  <div className="text-lg font-bold bg-gradient-to-r from-emerald-400 to-green-400 bg-clip-text text-transparent">
-                    {product.price.toLocaleString()} تومان
-                  </div>
-                </button>
-              ))}
+                    <div className="font-bold text-white text-sm mb-1 line-clamp-2">{product.name}</div>
+                    <div className="text-lg font-bold bg-gradient-to-r from-emerald-400 to-green-400 bg-clip-text text-transparent">
+                      {discountedPrice.toLocaleString()} تومان
+                    </div>
+                    {selectedCustomer && discountedPrice !== product.price && (
+                      <div className="text-xs text-green-400 mt-1">با تخفیف {selectedCustomer.discount}%</div>
+                    )}
+                  </button>
+                )
+              })}
               {filteredProducts.length === 0 && (
                 <div className="col-span-full text-center text-zinc-400 py-20">
                   <IoCafeOutline className="text-6xl mx-auto mb-4 opacity-30" />
@@ -801,6 +845,7 @@ export default function Sales() {
                 const currentStock = item.unit === "COUNT"
                   ? Number(item.quantityCount || 0)
                   : Number(item.quantityGrams || 0)
+                const discountedPrice = calculateDiscountedPrice(item.sellingPrice || 0)
 
                 return (
                   <button
@@ -830,7 +875,7 @@ export default function Sales() {
                       موجودی: {currentStock.toLocaleString()} {item.unit === "KG" ? "گرم" : "عدد"}
                     </div>
                     <div className="text-xs text-emerald-400 mt-1">
-                      {item.sellingPrice?.toLocaleString()} تومان
+                      {discountedPrice.toLocaleString()} تومان
                     </div>
                   </button>
                 )
@@ -861,6 +906,32 @@ export default function Sales() {
           <div className="text-sm text-zinc-400">
             {cart.length} آیتم
           </div>
+        </div>
+
+        {/* انتخاب مشتری */}
+        <div className="px-4 pt-2">
+          {selectedCustomer ? (
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+              <div className="flex justify-between items-center">
+                <div>
+                  <div className="text-xs text-zinc-400">مشتری:</div>
+                  <div className="text-sm font-bold text-white">{selectedCustomer.fullName}</div>
+                  <div className="text-xs text-emerald-400">تخفیف: {selectedCustomer.discount}%</div>
+                </div>
+                <button onClick={() => setSelectedCustomer(null)} className="text-red-400 text-xs px-2 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20">
+                  حذف
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={openCustomerSelectModal}
+              className="w-full p-3 rounded-xl bg-white/5 border border-dashed border-white/20 text-zinc-400 text-sm hover:bg-white/10 transition-all duration-200 flex items-center justify-center gap-2"
+            >
+              <IoPersonOutline />
+              انتخاب مشتری (دریافت تخفیف)
+            </button>
+          )}
         </div>
 
         <div className="flex-1 overflow-auto no-scrollbar p-4 space-y-2">
@@ -967,6 +1038,58 @@ export default function Sales() {
           </button>
         </div>
       </div>
+
+      {/* ============== مودال انتخاب مشتری ============== */}
+      {showCustomerSelectModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setShowCustomerSelectModal(false)}>
+          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-zinc-950 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="border-b border-white/10 px-5 py-4 flex justify-between items-center">
+              <h2 className="text-lg font-extrabold text-white">انتخاب مشتری</h2>
+              <button onClick={() => setShowCustomerSelectModal(false)} className="text-zinc-400 hover:text-white">
+                <IoCloseOutline size={24} />
+              </button>
+            </div>
+            <div className="p-4">
+              <input
+                type="text"
+                placeholder="جستجوی مشتری (نام یا شماره تماس)..."
+                className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white mb-3"
+                value={customerSearchTerm}
+                onChange={(e) => setCustomerSearchTerm(e.target.value)}
+              />
+              <div className="space-y-2 max-h-96 overflow-auto">
+                {filteredCustomers.map(customer => (
+                  <button
+                    key={customer.id}
+                    onClick={() => {
+                      setSelectedCustomer(customer)
+                      setShowCustomerSelectModal(false)
+                    }}
+                    className="w-full text-right p-3 rounded-xl bg-white/5 hover:bg-white/10 transition group"
+                  >
+                    <div className="font-bold text-white group-hover:text-emerald-400">{customer.fullName}</div>
+                    <div className="text-xs text-zinc-400">{customer.phone}</div>
+                    <div className="flex justify-between items-center mt-1">
+                      <span className="text-xs text-emerald-400">{customer.level || "برنز"}</span>
+                      <span className="text-xs text-blue-400">تخفیف {customer.discount || 0}%</span>
+                    </div>
+                  </button>
+                ))}
+                {filteredCustomers.length === 0 && (
+                  <div className="text-center text-zinc-400 py-8">
+                    مشتری‌ای یافت نشد
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="border-t border-white/10 px-5 py-4">
+              <button className="w-full py-2 rounded-xl bg-emerald-600 text-white" onClick={() => setShowCustomerSelectModal(false)}>
+                بستن
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ============== مودال انتخاب روش پرداخت ============== */}
       {showPaymentModal && (
@@ -1380,6 +1503,11 @@ export default function Sales() {
                 <div className="text-xl font-bold text-white">
                   {selectedProduct.price.toLocaleString()} تومان
                 </div>
+                {selectedCustomer && (
+                  <div className="text-xs text-emerald-400 mt-1">
+                    با تخفیف {selectedCustomer.discount}%: {calculateDiscountedPrice(selectedProduct.price).toLocaleString()} تومان
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -1451,7 +1579,7 @@ export default function Sales() {
                       </div>
                     )}
                     <span className="text-xl font-bold text-emerald-400">
-                      {getDiscountedPrice().toLocaleString()} تومان
+                      {calculateDiscountedPrice(getDiscountedPrice()).toLocaleString()} تومان
                     </span>
                   </div>
                 </div>

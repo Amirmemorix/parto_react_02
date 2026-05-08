@@ -70,6 +70,13 @@ contextBridge.exposeInMainWorld("api", {
   getSalesReports: (filters) => ipcRenderer.invoke("getSalesReports", filters),
   createSale: (data) => ipcRenderer.invoke("createSale", data),
 
+  // CUSTOMERS
+  customersList: () => ipcRenderer.invoke("customers:list"),
+  customersGetById: (id) => ipcRenderer.invoke("customers:getById", id),
+  customersCreate: (data) => ipcRenderer.invoke("customers:create", data),
+  customersUpdate: (id, data) => ipcRenderer.invoke("customers:update", id, data),
+  customersDelete: (id) => ipcRenderer.invoke("customers:delete", id),
+
   closeApp: () => ipcRenderer.send("app:close"),
 });
 

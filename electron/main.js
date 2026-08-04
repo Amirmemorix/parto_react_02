@@ -5,6 +5,8 @@ import { getPrisma, getDbPath } from './db.js'
 import { randomBytes } from 'crypto'
 
 console.log('[main] start', new Date().toISOString(), 'pid=', process.pid)
+console.log("DATABASE_URL =", process.env.DATABASE_URL);
+console.log("DB Path =", getDbPath());
 
 process.on('uncaughtException', (err) => {
   console.error('[main] uncaughtException:', err)
@@ -32,11 +34,13 @@ function createWindow() {
   console.log('[main] createWindow called. isPackaged=', app.isPackaged)
 
   mainWindow = new BrowserWindow({
+    icon: path.join(__dirname, '../public/icon.ico'),
     width: 2560,
     height: 1440,
-    fullscreen: false,
+    fullscreen: true,
     webPreferences: {
-      preload: path.join(process.cwd(), 'electron/preload.js'),
+      // تغییر مسیر برای هماهنگی با Vite در نسخه بیلد شده
+      preload: path.join(__dirname, '../electron/preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
     },
@@ -119,6 +123,7 @@ ipcMain.handle('products:update', async (_e, id, data) => {
   })
 })
 
+
 // ============== INVENTORY ==============
 
 function ok(data) {
@@ -140,20 +145,44 @@ function bi(v) {
   }
 }
 
+// خواندن لیست کالاها + محاسبه موجودی درجا + قیمت میانگین خرید
 ipcMain.handle('inventory:list', async () => {
   try {
     const prisma = await getPrisma()
-    const rows = await prisma.inventoryItem.findMany({ orderBy: { id: 'desc' } })
 
-    const safe = rows.map(r => ({
-      id: r.id,
-      name: r.name,
-      unit: r.unit,
-      quantityCount: bi(r.quantityCount),
-      quantityGrams: bi(r.quantityGrams),
-      sellingPrice: r.sellingPrice || 0,
-      createdAt: r.createdAt,
-    }))
+    const rows = await prisma.inventoryItem.findMany({
+      orderBy: { id: 'desc' },
+      include: {
+        transactions: true
+      }
+    })
+
+    const safe = rows.map(r => {
+      let currentCount = BigInt(0);
+      let currentGrams = BigInt(0);
+
+      r.transactions.forEach(t => {
+        if (t.type === "IN") {
+          if (t.quantityCount) currentCount += BigInt(t.quantityCount);
+          if (t.quantityGrams) currentGrams += BigInt(t.quantityGrams);
+        } else if (t.type === "OUT") {
+          if (t.quantityCount) currentCount -= BigInt(t.quantityCount);
+          if (t.quantityGrams) currentGrams -= BigInt(t.quantityGrams);
+        }
+      });
+
+      return {
+        id: r.id,
+        name: r.name,
+        unit: r.unit,
+        quantityCount: bi(currentCount),
+        quantityGrams: bi(currentGrams),
+        sellingPrice: r.sellingPrice || 0,
+        minStock: r.minStock || 0,
+        averageCost: r.averageCost || 0, // ارسال قیمت میانگین خرید دقیق به فرانت‌آند
+        createdAt: r.createdAt,
+      }
+    })
 
     return ok(safe)
   } catch (e) {
@@ -168,29 +197,59 @@ ipcMain.handle('inventory:create', async (_e, data) => {
     const name = String(data?.name ?? "").trim()
     const unit = data?.unit === "KG" ? "KG" : "COUNT"
     const qtyNum = Number(data?.quantity ?? 0)
-    const sellingPrice = Number(data?.sellingPrice ?? 0)
+    const minStock = Number(data?.minStock ?? 0)
+    const purchasePrice = Number(data?.purchasePrice ?? 0) // قیمت کل خرید اولیه
 
     if (!name) return { ok: false, error: "نام قلم الزامی است" }
-    if (!Number.isFinite(qtyNum) || qtyNum <= 0) return { ok: false, error: "مقدار باید بزرگ‌تر از صفر باشد" }
+    if (!Number.isFinite(qtyNum) || qtyNum < 0) return { ok: false, error: "مقدار اولیه نمی‌تواند منفی باشد" }
+    if (!Number.isFinite(purchasePrice) || purchasePrice < 0) return { ok: false, error: "قیمت خرید نمی‌تواند منفی باشد" }
 
-    const created = await prisma.inventoryItem.create({
-      data: {
-        name,
-        unit,
-        quantityCount: unit === "COUNT" ? BigInt(Math.round(qtyNum)) : null,
-        quantityGrams: unit === "KG" ? BigInt(Math.round(qtyNum * 1000)) : null,
-        sellingPrice: sellingPrice,
+    const qCount = unit === "COUNT" ? BigInt(Math.round(qtyNum)) : null;
+    const qGrams = unit === "KG" ? BigInt(Math.round(qtyNum * 1000)) : null;
+
+    const result = await prisma.$transaction(async (tx) => {
+      // محاسبه قیمت واقعی هر واحد: تقسیم قیمت کل فاکتور بر تعداد اولیه
+      const initialAverageCost = qtyNum > 0 ? (purchasePrice / qtyNum) : 0;
+      const autoSellingPrice = Math.round(initialAverageCost * 1.05);
+
+      // ۱. ساخت کالا با محاسبات تراز قیمت واحد و فروش خودکار با سود ۵٪
+      const createdItem = await tx.inventoryItem.create({
+        data: {
+          name,
+          unit,
+          sellingPrice: autoSellingPrice,
+          minStock: minStock,
+          averageCost: initialAverageCost,
+        }
+      });
+
+      // ۲. ثبت سند ورود برای موجودی اولیه
+      if (qtyNum > 0) {
+        await tx.inventoryTransaction.create({
+          data: {
+            inventoryItemId: createdItem.id,
+            type: "IN",
+            quantityCount: qCount,
+            quantityGrams: qGrams,
+            purchasePrice: purchasePrice, // ثبت کل هزینه پرداخت شده فاکتور در لاگ
+            description: "موجودی اولیه"
+          }
+        });
       }
-    })
+
+      return createdItem;
+    });
 
     return ok({
-      id: created.id,
-      name: created.name,
-      unit: created.unit,
-      quantityCount: bi(created.quantityCount),
-      quantityGrams: bi(created.quantityGrams),
-      sellingPrice: created.sellingPrice,
-      createdAt: created.createdAt,
+      id: result.id,
+      name: result.name,
+      unit: result.unit,
+      quantityCount: bi(qCount || 0n),
+      quantityGrams: bi(qGrams || 0n),
+      sellingPrice: result.sellingPrice,
+      minStock: result.minStock,
+      averageCost: result.averageCost,
+      createdAt: result.createdAt,
     })
   } catch (e) {
     return fail(e, "خطا در افزودن قلم")
@@ -204,54 +263,30 @@ ipcMain.handle('inventory:update', async (_e, data) => {
     const id = Number(data?.id)
     const name = String(data?.name ?? "").trim()
     const unit = data?.unit === "KG" ? "KG" : "COUNT"
-    const qtyNum = Number(data?.quantity ?? 0)
-
-    // فقط اگر sellingPrice در data وجود داشته باشد، آن را به‌روزرسانی کن
-    const hasSellingPrice = data?.sellingPrice !== undefined
-    const sellingPrice = hasSellingPrice ? Number(data.sellingPrice) : undefined
-
-    console.log(`[inventory:update] received:`, { id, name, unit, qtyNum, sellingPrice, hasSellingPrice })
+    const hasMinStock = data?.minStock !== undefined
+    const minStock = hasMinStock ? Number(data.minStock) : undefined
 
     if (!Number.isFinite(id)) return { ok: false, error: "شناسه نامعتبر" }
     if (!name) return { ok: false, error: "نام قلم الزامی است" }
-    if (!Number.isFinite(qtyNum) || qtyNum < 0) return { ok: false, error: "مقدار نمی‌تواند منفی باشد" }
 
-    // آماده‌سازی داده‌های به‌روزرسانی
-    const updateData = {
-      name,
-      unit,
-      quantityCount: unit === "COUNT" ? BigInt(Math.round(qtyNum)) : null,
-      quantityGrams: unit === "KG" ? BigInt(Math.round(qtyNum * 1000)) : null,
-    }
-
-    // فقط اگر sellingPrice ارسال شده باشد، آن را به‌روزرسانی کن
-    if (hasSellingPrice) {
-      updateData.sellingPrice = sellingPrice
-    }
+    const updateData = { name, unit }
+    if (hasMinStock) updateData.minStock = minStock
 
     const updated = await prisma.inventoryItem.update({
       where: { id },
       data: updateData
     })
 
-    console.log(`[inventory:update] updated:`, {
-      id: updated.id,
-      quantityCount: updated.quantityCount?.toString(),
-      quantityGrams: updated.quantityGrams?.toString(),
-      sellingPrice: updated.sellingPrice
-    })
-
     return ok({
       id: updated.id,
       name: updated.name,
       unit: updated.unit,
-      quantityCount: bi(updated.quantityCount),
-      quantityGrams: bi(updated.quantityGrams),
       sellingPrice: updated.sellingPrice,
+      minStock: updated.minStock,
+      averageCost: updated.averageCost,
       createdAt: updated.createdAt,
     })
   } catch (e) {
-    console.error(`[inventory:update] error:`, e)
     return fail(e, "خطا در ویرایش قلم")
   }
 })
@@ -260,6 +295,10 @@ ipcMain.handle('inventory:delete', async (_e, id) => {
   try {
     const prisma = await getPrisma()
     const delId = Number(id)
+
+    await prisma.inventoryTransaction.deleteMany({
+      where: { inventoryItemId: delId }
+    });
 
     await prisma.inventoryItem.delete({ where: { id: delId } })
     return ok(true)
@@ -270,6 +309,128 @@ ipcMain.handle('inventory:delete', async (_e, id) => {
     return fail(e, "خطا در حذف قلم")
   }
 })
+
+ipcMain.handle('inventory:getTransactions', async (_e, itemId) => {
+  try {
+    const prisma = await getPrisma();
+    const rows = await prisma.inventoryTransaction.findMany({
+      where: { inventoryItemId: Number(itemId) },
+      orderBy: { id: 'desc' }
+    });
+
+    const safe = rows.map(r => ({
+      id: r.id,
+      type: r.type,
+      quantityCount: bi(r.quantityCount),
+      quantityGrams: bi(r.quantityGrams),
+      purchasePrice: r.purchasePrice || 0,
+      description: r.description,
+      createdAt: r.createdAt
+    }));
+
+    return ok(safe);
+  } catch (e) {
+    return fail(e, "خطا در دریافت تاریخچه کالا");
+  }
+});
+
+// ثبت سند جدید + محاسبه اتوماتیک فرمول میانگین موزون متحرک واقعی
+ipcMain.handle('inventory:addTransaction', async (_e, data) => {
+  try {
+    const prisma = await getPrisma();
+    const itemId = Number(data.inventoryItemId);
+    const type = data.type === "OUT" ? "OUT" : "IN";
+    const qtyNum = Number(data.quantity || 0);
+    const purchasePrice = Number(data.purchasePrice || 0); // قیمت کل خرید جدید فاکتور
+    const description = String(data.description || "").trim();
+
+    if (!itemId) return { ok: false, error: "کالا مشخص نشده است" };
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0) return { ok: false, error: "مقدار باید بزرگ‌تر از صفر باشد" };
+    if (type === "IN" && (!Number.isFinite(purchasePrice) || purchasePrice < 0)) {
+      return { ok: false, error: "قیمت خرید وارد شده معتبر نیست" };
+    }
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      const item = await tx.inventoryItem.findUnique({
+        where: { id: itemId },
+        include: { transactions: true }
+      });
+      if (!item) throw new Error("کالا یافت نشد");
+
+      // ۱. محاسبه موجودی فعلی انبار قبل از اعمال سند جدید
+      let currentCount = BigInt(0);
+      let currentGrams = BigInt(0);
+
+      item.transactions.forEach(t => {
+        if (t.type === "IN") {
+          if (t.quantityCount) currentCount += BigInt(t.quantityCount);
+          if (t.quantityGrams) currentGrams += BigInt(t.quantityGrams);
+        } else if (t.type === "OUT") {
+          if (t.quantityCount) currentCount -= BigInt(t.quantityCount);
+          if (t.quantityGrams) currentGrams -= BigInt(t.quantityGrams);
+        }
+      });
+
+      const currentStockNum = item.unit === "KG" ? Number(currentGrams) / 1000 : Number(currentCount);
+
+      // ۲. فرمول اصولی میانگین موزون بر مبنای هزینه کل خرید جدید
+      let nextAverageCost = item.averageCost;
+      if (type === "IN") {
+        const currentStockSafe = currentStockNum < 0 ? 0 : currentStockNum;
+        const totalPreviousValue = currentStockSafe * item.averageCost; // ارزش پولی موجودی قبلی
+        const totalNewValue = purchasePrice; // قیمت کل فاکتور جدید مستقیماً جمع می‌شود
+        const totalNewStock = currentStockSafe + qtyNum;
+
+        // محاسبه قیمت میانگین هر واحد کالا
+        nextAverageCost = totalNewStock > 0 ? (totalPreviousValue + totalNewValue) / totalNewStock : (purchasePrice / qtyNum);
+      }
+
+      // ۳. ثبت تراکنش در دفتر کل انبار
+      const qCount = item.unit === "COUNT" ? BigInt(Math.round(qtyNum)) : null;
+      const qGrams = item.unit === "KG" ? BigInt(Math.round(qtyNum * 1000)) : null;
+
+      const newTx = await tx.inventoryTransaction.create({
+        data: {
+          inventoryItemId: itemId,
+          type,
+          quantityCount: qCount,
+          quantityGrams: qGrams,
+          purchasePrice: type === "IN" ? purchasePrice : null,
+          description
+        }
+      });
+
+      // محاسبه اتوماتیک ۵ درصد سود روی میانگین قیمت واحد جدید
+      const newSellingPrice = Math.round(nextAverageCost * 1.05);
+
+      // ۴. بروزرسانی نهایی قیمت میانگین خرید و قیمت فروش جدید در دیتابیس کالا
+      await tx.inventoryItem.update({
+        where: { id: itemId },
+        data: {
+          averageCost: nextAverageCost,
+          sellingPrice: type === "IN" ? newSellingPrice : item.sellingPrice
+        }
+      });
+
+      return newTx;
+    });
+
+    return ok({
+      id: txResult.id,
+      type: txResult.type,
+      quantityCount: bi(txResult.quantityCount),
+      quantityGrams: bi(txResult.quantityGrams),
+      purchasePrice: txResult.purchasePrice,
+      description: txResult.description,
+      createdAt: txResult.createdAt
+    });
+
+  } catch (e) {
+    return fail(e, e.message || "خطا در ثبت سند انبار");
+  }
+});
+
+// =======================================================
 
 // ============== RECIPE ==============
 
@@ -433,358 +594,187 @@ ipcMain.handle('debts:delete', async (_e, id) => {
   return prisma.debt.delete({ where: { id: Number(id) } })
 })
 
-// ============== STAFF (کارکنان) ==============
+// ==========================================================
+// ============== NEW STAFF & SESSION SYSTEM ==============
+// ==========================================================
 
-// دریافت لیست کارکنان
+// 1. مدیریت پرسنل
 ipcMain.handle('staff:list', async () => {
   const prisma = await getPrisma()
-  return prisma.staff.findMany({
-    orderBy: { id: 'desc' },
-    include: {
-      attendances: { take: 10, orderBy: { date: 'desc' } },
-      salaries: true  // ✅ فقط salaries را include کنید، shifts را حذف کنید
-    }
-  })
+  return prisma.staff.findMany({ orderBy: { id: 'desc' } })
 })
 
-// دریافت یک کارمند
-ipcMain.handle('staff:getById', async (_e, id) => {
-  const prisma = await getPrisma()
-  return prisma.staff.findUnique({
-    where: { id: Number(id) },
-    include: { attendances: true, salaries: true }  // ✅ اصلاح شد
-  })
-})
-
-// ایجاد کارمند جدید
 ipcMain.handle('staff:create', async (_e, data) => {
   const prisma = await getPrisma()
   return prisma.staff.create({
     data: {
       fullName: String(data.fullName).trim(),
       phone: data.phone || null,
-      email: data.email || null,
-      position: data.position || "staff",
-      hourlyWage: Number(data.hourlyWage) || 0,
-      monthlySalary: Number(data.monthlySalary) || 0,
-      payType: data.payType || "hourly",
-      hireDate: data.hireDate ? new Date(data.hireDate) : new Date(),
-      isActive: data.isActive !== false
+      nationalId: data.nationalId || null,
+      address: data.address || null,
     }
   })
 })
 
-// ویرایش کارمند
-ipcMain.handle('staff:update', async (_e, id, data) => {
-  const prisma = await getPrisma()
-  return prisma.staff.update({
-    where: { id: Number(id) },
-    data: {
-      fullName: String(data.fullName).trim(),
-      phone: data.phone || null,
-      email: data.email || null,
-      position: data.position,
-      hourlyWage: Number(data.hourlyWage) || 0,
-      monthlySalary: Number(data.monthlySalary) || 0,
-      payType: data.payType,
-      isActive: data.isActive
-    }
-  })
-})
-
-// حذف کارمند
-// حذف کارمند (به همراه رکوردهای مرتبط)
 ipcMain.handle('staff:delete', async (_e, id) => {
   const prisma = await getPrisma()
+  // برای جلوگیری از خطای کلید خارجی، اول سشن‌ها و لاگ‌ها رو پاک می‌کنیم
+  await prisma.activityLog.deleteMany({ where: { staffId: Number(id) } })
+  await prisma.workSession.deleteMany({ where: { staffId: Number(id) } })
+  return prisma.staff.delete({ where: { id: Number(id) } })
+})
 
+ipcMain.handle('staff:chargeWallet', async (_e, { staffId, amount }) => {
   try {
-    // 1. حذف تمام حضور و غیاب‌های مرتبط با این کارمند
-    await prisma.attendance.deleteMany({
-      where: { staffId: Number(id) }
+    const prisma = await getPrisma()
+    const targetStaff = await prisma.staff.findUnique({ where: { id: Number(staffId) } })
+
+    if (!targetStaff) return { ok: false, error: "کارمند یافت نشد" }
+
+    const updatedStaff = await prisma.staff.update({
+      where: { id: Number(staffId) },
+      data: { walletBalance: { increment: Number(amount) } }
     })
 
-    // 2. حذف تمام حقوق‌های مرتبط با این کارمند
-    await prisma.salary.deleteMany({
-      where: { staffId: Number(id) }
+    // ثبت لاگ سیستم برای شارژ کیف پول
+    await prisma.activityLog.create({
+      data: {
+        staffId: Number(staffId),
+        actionType: "سیستم",
+        description: `کیف پول کارمند توسط مدیریت به مبلغ ${Number(amount).toLocaleString()} تومان شارژ شد. موجودی جدید: ${updatedStaff.walletBalance.toLocaleString()} تومان`
+      }
     })
 
-    // 3. حذف خود کارمند
-    const deleted = await prisma.staff.delete({
-      where: { id: Number(id) }
-    })
-
-    return { ok: true, data: deleted }
+    return { ok: true, staff: updatedStaff }
   } catch (e) {
-    if (e?.code === "P2025") {
-      return { ok: false, error: "این کارمند قبلاً حذف شده یا وجود ندارد", code: "P2025" }
-    }
-    return fail(e, "خطا در حذف کارمند")
+    return { ok: false, error: "خطا در شارژ کیف پول" }
   }
 })
 
-// ============== SHIFT (شیفت‌ها) ==============
+// متد کسر موجودی از کیف پول پرسنل بابت خرید شخصی
+ipcMain.handle('staff:useWallet', async (_e, { staffId, amount }) => {
+  try {
+    const prisma = await getPrisma()
+    const staff = await prisma.staff.findUnique({ where: { id: Number(staffId) } })
 
-// دریافت لیست شیفت‌ها
-ipcMain.handle('shifts:list', async () => {
-  const prisma = await getPrisma()
-  return prisma.shift.findMany({ orderBy: { startTime: 'asc' } })
-})
+    if (!staff) return { ok: false, error: "کارمند یافت نشد" }
+    if (staff.walletBalance < amount) return { ok: false, error: "موجودی کیف پول شما کافی نیست" }
 
-// ایجاد شیفت جدید
-ipcMain.handle('shifts:create', async (_e, data) => {
-  const prisma = await getPrisma()
-  return prisma.shift.create({
-    data: {
-      name: String(data.name).trim(),
-      startTime: data.startTime,
-      endTime: data.endTime,
-      description: data.description || null,
-      isActive: data.isActive !== false
-    }
-  })
-})
+    const updatedStaff = await prisma.staff.update({
+      where: { id: Number(staffId) },
+      data: { walletBalance: { decrement: Number(amount) } }
+    })
 
-// ویرایش شیفت
-ipcMain.handle('shifts:update', async (_e, id, data) => {
-  const prisma = await getPrisma()
-  return prisma.shift.update({
-    where: { id: Number(id) },
-    data: {
-      name: String(data.name).trim(),
-      startTime: data.startTime,
-      endTime: data.endTime,
-      description: data.description || null,
-      isActive: data.isActive
-    }
-  })
-})
-
-// حذف شیفت
-ipcMain.handle('shifts:delete', async (_e, id) => {
-  const prisma = await getPrisma()
-  return prisma.shift.delete({ where: { id: Number(id) } })
-})
-
-// ============== ATTENDANCE (حضور و غیاب) ==============
-
-// دریافت لیست حضور و غیاب
-ipcMain.handle('attendance:list', async (_e, filters) => {
-  const prisma = await getPrisma()
-  const where = {}
-  if (filters?.staffId) where.staffId = Number(filters.staffId)
-  if (filters?.startDate) where.date = { gte: new Date(filters.startDate) }
-  if (filters?.endDate) where.date = { lte: new Date(filters.endDate) }
-
-  return prisma.attendance.findMany({
-    where,
-    include: { staff: true, shift: true },
-    orderBy: { date: 'desc' }
-  })
-})
-
-// ثبت ورود (Check In)
-ipcMain.handle('attendance:checkIn', async (_e, data) => {
-  const prisma = await getPrisma()
-
-  // بررسی اینکه امروز قبلاً ثبت نکرده باشد
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-
-  const existing = await prisma.attendance.findFirst({
-    where: {
-      staffId: Number(data.staffId),
-      date: { gte: today }
-    }
-  })
-
-  if (existing) {
-    return { error: "امروز قبلاً ورود ثبت شده است" }
+    return { ok: true, balance: updatedStaff.walletBalance }
+  } catch (e) {
+    return { ok: false, error: "خطا در پردازش کیف پول" }
   }
-
-  return prisma.attendance.create({
-    data: {
-      staffId: Number(data.staffId),
-      shiftId: Number(data.shiftId),
-      date: new Date(),
-      checkIn: new Date(),
-      status: data.status || "present",
-      note: data.note || null
-    }
-  })
 })
 
-// ثبت خروج (Check Out)
-ipcMain.handle('attendance:checkOut', async (_e, attendanceId) => {
-  const prisma = await getPrisma()
+// 2. مدیریت شیفت و کیف پول (Work Sessions)
+// ۲. اصلاح متد شروع شیفت (برداشت خودکار موجودی بدون دریافت ورودی دستی)
+ipcMain.handle('session:start', async (_e, staffId) => {
+  try {
+    const prisma = await getPrisma()
 
-  const attendance = await prisma.attendance.findUnique({
-    where: { id: Number(attendanceId) },
+    // بررسی شیفت باز فعال
+    const activeSession = await prisma.workSession.findFirst({ where: { status: "OPEN" } })
+    if (activeSession) {
+      return { ok: false, error: "یک شیفت فعال از قبل وجود دارد. ابتدا آن را ببندید." }
+    }
+
+    // خواندن اطلاعات کارمند و موجودی کیف پول او
+    const staff = await prisma.staff.findUnique({ where: { id: Number(staffId) } })
+    if (!staff) return { ok: false, error: "کارمند یافت نشد" }
+
+    // موجودی اولیه شیفت، دقیقاً برابر با موجودی کیف پول ماهانه کارمند قرار می‌گیرد
+    const sessionStartCash = staff.walletBalance
+
+    const session = await prisma.workSession.create({
+      data: {
+        staffId: Number(staffId),
+        startCash: sessionStartCash, // 👈 مقداردهی خودکار
+        status: "OPEN",
+        startTime: new Date()
+      },
+      include: { staff: true }
+    })
+
+    await prisma.activityLog.create({
+      data: {
+        staffId: Number(staffId),
+        actionType: "سیستم",
+        description: `شروع شیفت کاری با موجودی کیف پول مصوب (${sessionStartCash.toLocaleString()} تومان)`
+      }
+    })
+    return { ok: true, session }
+  } catch (e) {
+    return { ok: false, error: "خطا در شروع شیفت" }
+  }
+})
+
+ipcMain.handle('session:end', async (_e, sessionId) => {
+  const prisma = await getPrisma()
+  const session = await prisma.workSession.findUnique({ where: { id: Number(sessionId) } })
+
+  if (!session) return { ok: false, error: "شیفت یافت نشد" }
+
+  const endTime = new Date()
+  const diffMs = endTime - new Date(session.startTime)
+  const workHours = parseFloat((diffMs / (1000 * 60 * 60)).toFixed(2))
+
+  const closedSession = await prisma.workSession.update({
+    where: { id: Number(sessionId) },
+    data: {
+      endTime: endTime,
+      workHours: workHours,
+      status: "CLOSED"
+    }
+  })
+
+  // ثبت لاگ خروج
+  await prisma.activityLog.create({
+    data: {
+      staffId: session.staffId,
+      actionType: "SYSTEM",
+      description: `پایان شیفت. کارکرد: ${workHours} ساعت`
+    }
+  })
+  return { ok: true, closedSession }
+})
+
+ipcMain.handle('session:getActive', async () => {
+  const prisma = await getPrisma()
+  return prisma.workSession.findFirst({
+    where: { status: "OPEN" },
     include: { staff: true }
   })
-
-  if (!attendance) {
-    return { error: "ثبت ورود یافت نشد" }
-  }
-
-  const checkOutTime = new Date()
-  const checkInTime = new Date(attendance.checkIn)
-  const diffMs = checkOutTime - checkInTime
-  const workHours = diffMs / (1000 * 60 * 60) // تبدیل به ساعت
-
-  return prisma.attendance.update({
-    where: { id: Number(attendanceId) },
-    data: {
-      checkOut: checkOutTime,
-      workHours: parseFloat(workHours.toFixed(2))
-    }
-  })
 })
 
-// ویرایش حضور و غیاب
-ipcMain.handle('attendance:update', async (_e, id, data) => {
+ipcMain.handle('session:list', async () => {
   const prisma = await getPrisma()
-
-  const updateData = {}
-  if (data.checkIn) updateData.checkIn = new Date(data.checkIn)
-  if (data.checkOut) updateData.checkOut = new Date(data.checkOut)
-  if (data.status) updateData.status = data.status
-  if (data.note !== undefined) updateData.note = data.note
-
-  if ((updateData.checkIn || updateData.checkOut) && updateData.checkIn && updateData.checkOut) {
-    const diffMs = new Date(updateData.checkOut) - new Date(updateData.checkIn)
-    updateData.workHours = parseFloat((diffMs / (1000 * 60 * 60)).toFixed(2))
-  } else if (updateData.checkOut && data.checkIn) {
-    const checkIn = data.checkIn ? new Date(data.checkIn) : (await prisma.attendance.findUnique({ where: { id } })).checkIn
-    const diffMs = new Date(updateData.checkOut) - new Date(checkIn)
-    updateData.workHours = parseFloat((diffMs / (1000 * 60 * 60)).toFixed(2))
-  }
-
-  return prisma.attendance.update({
-    where: { id: Number(id) },
-    data: updateData
-  })
-})
-
-// حذف حضور و غیاب
-ipcMain.handle('attendance:delete', async (_e, id) => {
-  const prisma = await getPrisma()
-  return prisma.attendance.delete({ where: { id: Number(id) } })
-})
-
-// ============== SALARY (حقوق) ==============
-
-// دریافت لیست حقوق
-ipcMain.handle('salary:list', async (_e, filters) => {
-  const prisma = await getPrisma()
-  const where = {}
-  if (filters?.staffId) where.staffId = Number(filters.staffId)
-  if (filters?.year) where.year = filters.year
-  if (filters?.month) where.month = filters.month
-  if (filters?.status) where.status = filters.status
-
-  return prisma.salary.findMany({
-    where,
+  return prisma.workSession.findMany({
     include: { staff: true },
-    orderBy: [{ year: 'desc' }, { month: 'desc' }]
+    orderBy: { startTime: 'desc' }
   })
 })
 
-// محاسبه حقوق یک کارمند برای ماه مشخص
-// محاسبه حقوق یک کارمند برای ماه مشخص
-ipcMain.handle('salary:calculate', async (_e, staffId, year, month) => {
+// 3. دریافت لاگ فعالیت‌ها
+ipcMain.handle('logs:list', async () => {
   const prisma = await getPrisma()
-
-  const staff = await prisma.staff.findUnique({
-    where: { id: Number(staffId) }
-  })
-
-  if (!staff) {
-    return { error: "کارمند یافت نشد" }
-  }
-
-  // دریافت تمام حضور و غیاب‌های ماه
-  const startDate = new Date(year, month - 1, 1)
-  const endDate = new Date(year, month, 0)
-
-  const attendances = await prisma.attendance.findMany({
-    where: {
-      staffId: Number(staffId),
-      date: { gte: startDate, lte: endDate },
-      checkOut: { not: null }
-    }
-  })
-
-  const totalHours = attendances.reduce((sum, a) => sum + (a.workHours || 0), 0)
-
-  let baseAmount = 0
-  if (staff.payType === "hourly") {
-    baseAmount = Math.round(totalHours * staff.hourlyWage)
-  } else {
-    baseAmount = staff.monthlySalary
-  }
-
-  return {
-    staffId: staff.id,
-    staffName: staff.fullName,
-    year,
-    month,
-    totalHours: parseFloat(totalHours.toFixed(2)),
-    baseAmount,
-    existingSalary: null
-  }
-})
-
-// ایجاد یا به‌روزرسانی حقوق
-ipcMain.handle('salary:save', async (_e, data) => {
-  const prisma = await getPrisma()
-
-  const existing = await prisma.salary.findFirst({
-    where: {
-      staffId: Number(data.staffId),
-      year: data.year,
-      month: data.month
-    }
-  })
-
-  const salaryData = {
-    staffId: Number(data.staffId),
-    year: data.year,
-    month: data.month,
-    totalHours: data.totalHours || 0,
-    baseAmount: data.baseAmount || 0,
-    bonus: data.bonus || 0,
-    deduction: data.deduction || 0,
-    netAmount: (data.baseAmount || 0) + (data.bonus || 0) - (data.deduction || 0),
-    status: data.status || "pending",
-    description: data.description || null
-  }
-
-  if (existing) {
-    return prisma.salary.update({
-      where: { id: existing.id },
-      data: salaryData
-    })
-  } else {
-    return prisma.salary.create({ data: salaryData })
-  }
-})
-
-// پرداخت حقوق
-ipcMain.handle('salary:pay', async (_e, id) => {
-  const prisma = await getPrisma()
-  return prisma.salary.update({
-    where: { id: Number(id) },
-    data: {
-      status: "paid",
-      paidAt: new Date()
-    }
+  return prisma.activityLog.findMany({
+    include: { staff: true },
+    orderBy: { createdAt: 'desc' },
+    take: 200 // نمایش 200 فعالیت اخیر
   })
 })
 
-// حذف حقوق
-ipcMain.handle('salary:delete', async (_e, id) => {
+// تابع کمکی برای ثبت لاگ از صفحات دیگه (مثل فروش، انبار و...)
+ipcMain.handle('logs:add', async (_e, staffId, actionType, description) => {
   const prisma = await getPrisma()
-  return prisma.salary.delete({ where: { id: Number(id) } })
+  return prisma.activityLog.create({
+    data: { staffId: Number(staffId), actionType, description }
+  })
 })
 
 // ============== AUTH (احراز هویت) ==============
@@ -971,19 +961,16 @@ ipcMain.handle('createAdmin', async (_e, data) => {
 // ============== REPORTS (گزارشات) ==============
 
 // دریافت گزارشات فروش
-// ============== REPORTS (گزارشات) ==============
-
-// دریافت گزارشات فروش
 ipcMain.handle('getSalesReports', async (_e, filters) => {
   const prisma = await getPrisma()
-  
+
   // تاریخ‌ها به صورت میلادی از فرانت می‌آیند
   const startDate = new Date(filters.startDate)
   startDate.setHours(0, 0, 0, 0)
-  
+
   const endDate = new Date(filters.endDate)
   endDate.setHours(23, 59, 59, 999)
-  
+
   // دریافت تمام فروش‌ها در بازه زمانی
   const sales = await prisma.sale.findMany({
     where: {
@@ -991,17 +978,17 @@ ipcMain.handle('getSalesReports', async (_e, filters) => {
     },
     include: { saleItems: true }
   })
-  
+
   // محاسبه آمار
   const totalSales = sales.reduce((sum, s) => sum + s.totalAmount, 0)
   const totalOrders = sales.length
   const averageOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0
-  
+
   // محاسبه سود و هزینه (تخمینی)
   // برای محاسبه دقیق‌تر، باید قیمت تمام شده محصولات را محاسبه کنید
   const totalCost = 0 // قیمت تمام شده - نیاز به محاسبه از مواد اولیه
   const totalProfit = totalSales - totalCost
-  
+
   // فروش روزانه (گروه‌بندی بر اساس روز)
   const dailyMap = new Map()
   sales.forEach(sale => {
@@ -1011,7 +998,7 @@ ipcMain.handle('getSalesReports', async (_e, filters) => {
   const dailySales = Array.from(dailyMap.entries())
     .map(([date, amount]) => ({ date, amount }))
     .sort((a, b) => a.date.localeCompare(b.date))
-  
+
   // محصولات پر فروش
   const productMap = new Map()
   sales.forEach(sale => {
@@ -1032,9 +1019,9 @@ ipcMain.handle('getSalesReports', async (_e, filters) => {
   const topProducts = Array.from(productMap.values())
     .sort((a, b) => b.quantity - a.quantity)
     .slice(0, 10)
-  
+
   const mostSoldProduct = topProducts[0] || { name: "", quantity: 0, totalAmount: 0 }
-  
+
   // فروش بر اساس شیفت (از جدول sale، فیلد shiftName)
   const shiftMap = new Map()
   sales.forEach(sale => {
@@ -1044,9 +1031,9 @@ ipcMain.handle('getSalesReports', async (_e, filters) => {
   const shiftSales = Array.from(shiftMap.entries())
     .map(([name, amount]) => ({ name, amount }))
     .sort((a, b) => b.amount - a.amount)
-  
+
   const bestShift = shiftSales[0] || { name: "", amount: 0 }
-  
+
   // تفکیک روش پرداخت
   const paymentBreakdown = {
     cash: sales.filter(s => s.paymentMethod === "cash").reduce((sum, s) => sum + s.totalAmount, 0),
@@ -1054,7 +1041,7 @@ ipcMain.handle('getSalesReports', async (_e, filters) => {
     cart: sales.filter(s => s.paymentMethod === "cart").reduce((sum, s) => sum + s.totalAmount, 0),
     debt: sales.filter(s => s.paymentMethod === "debt").reduce((sum, s) => sum + s.totalAmount, 0)
   }
-  
+
   // دریافت لیست فاکتورها برای نمایش
   const invoices = sales.map(sale => ({
     id: sale.id,
@@ -1065,7 +1052,7 @@ ipcMain.handle('getSalesReports', async (_e, filters) => {
     customerName: sale.customerName,
     itemsCount: sale.saleItems.length
   }))
-  
+
   return {
     success: true,
     stats: {
@@ -1091,20 +1078,16 @@ ipcMain.handle('getSalesReports', async (_e, filters) => {
 
 // ============== SALES (ثبت فاکتور) ==============
 
-// ایجاد فاکتور جدید
-// در createSale هندلر
-// ============== SALES (ثبت فاکتور) ==============
-
 ipcMain.handle('createSale', async (_e, data) => {
   console.log('[createSale] received data:', JSON.stringify(data, null, 2))
-  
+
   try {
     const prisma = await getPrisma()
-    
+
     const invoiceNumber = `INV-${Date.now()}-${Math.floor(Math.random() * 1000)}`
-    
+
     console.log('[createSale] invoiceNumber:', invoiceNumber)
-    
+
     const sale = await prisma.sale.create({
       data: {
         invoiceNumber: invoiceNumber,
@@ -1116,9 +1099,9 @@ ipcMain.handle('createSale', async (_e, data) => {
         cashierName: data.cashierName || null,
       }
     })
-    
+
     console.log('[createSale] sale created:', sale.id)
-    
+
     for (const item of data.items) {
       await prisma.saleItem.create({
         data: {
@@ -1132,10 +1115,10 @@ ipcMain.handle('createSale', async (_e, data) => {
         }
       })
     }
-    
+
     console.log('[createSale] sale items created successfully')
     return { success: true, sale }
-    
+
   } catch (error) {
     console.error('[createSale] error:', error)
     return { success: false, error: error.message }
@@ -1196,11 +1179,309 @@ ipcMain.handle('customers:update', async (_e, id, data) => {
 // حذف مشتری
 ipcMain.handle('customers:delete', async (_e, id) => {
   const prisma = await getPrisma()
-  
+
   // حذف سوابق مرتبط
   await prisma.customerPurchase.deleteMany({ where: { customerId: Number(id) } })
-  
+
   return prisma.customer.delete({ where: { id: Number(id) } })
+})
+
+// ============== EXPENSES (هزینه‌ها) ==============
+
+ipcMain.handle('expenses:list', async (_e, filters) => {
+  try {
+    const prisma = await getPrisma()
+
+    let dateFilter = undefined
+    let createdAtFilter = undefined
+
+    if (filters?.startDate && filters?.endDate) {
+      const start = new Date(filters.startDate)
+      start.setHours(0, 0, 0, 0)
+      const end = new Date(filters.endDate)
+      end.setHours(23, 59, 59, 999)
+
+      dateFilter = { gte: start, lte: end }
+      createdAtFilter = { gte: start, lte: end }
+    }
+
+    // ۱. دریافت هزینه‌های مستقیم
+    const directExpenses = await prisma.expense.findMany({
+      where: dateFilter ? { date: dateFilter } : {},
+    })
+
+    // ۲. دریافت هزینه‌های تنخواه
+    const pettyCashExpenses = await prisma.pettyCash.findMany({
+      where: dateFilter ? { type: "EXPENSE", date: dateFilter } : { type: "EXPENSE" },
+    })
+
+    // ۳. دریافت خریدهای انبار (تراکنش‌های ورود به انبار IN)
+    const invPurchases = await prisma.inventoryTransaction.findMany({
+      where: createdAtFilter ? { type: "IN", createdAt: createdAtFilter } : { type: "IN" },
+      include: { inventoryItem: true }
+    })
+
+    // یکپارچه‌سازی و استاندارد کردن داده‌ها برای جدول
+    const combined = [
+      ...directExpenses.map(item => ({
+        id: `exp_${item.id}`,
+        realId: item.id,
+        source: 'DIRECT',
+        amount: item.amount,
+        category: item.category,
+        description: item.description,
+        date: item.date || item.createdAt
+      })),
+      ...pettyCashExpenses.map(item => ({
+        id: `petty_${item.id}`,
+        realId: item.id,
+        source: 'PETTY_CASH',
+        amount: item.amount,
+        category: item.category || "متفرقه",
+        description: item.description,
+        date: item.date || item.createdAt
+      })),
+      ...invPurchases.map(item => ({
+        id: `inv_${item.id}`,
+        realId: item.id,
+        source: 'INVENTORY',
+        amount: item.purchasePrice || 0,
+        category: "تامین مواد اولیه",
+        description: `فاکتور خرید: ${item.inventoryItem?.name || 'کالا'} - ${item.description || ''}`,
+        date: item.createdAt
+      }))
+    ]
+
+    // مرتب‌سازی بر اساس تاریخ (نزولی - جدیدترین اول)
+    combined.sort((a, b) => new Date(b.date) - new Date(a.date))
+
+    return ok(combined)
+  } catch (e) {
+    return fail(e, "خطا در خواندن لیست تجمیعی هزینه‌ها")
+  }
+})
+
+ipcMain.handle('expenses:create', async (_e, data) => {
+  try {
+    const prisma = await getPrisma()
+    const amount = Number(data?.amount ?? 0)
+    const category = String(data?.category ?? "").trim()
+    const description = String(data?.description ?? "").trim()
+    const date = data?.date ? new Date(data.date) : new Date()
+
+    if (amount <= 0) return { ok: false, error: "مبلغ هزینه باید بزرگ‌تر از صفر باشد" }
+    if (!category) return { ok: false, error: "دسته‌بندی الزامی است" }
+
+    const newExpense = await prisma.expense.create({
+      data: { amount, category, description: description || null, date }
+    })
+    return ok(newExpense)
+  } catch (e) {
+    return fail(e, "خطا در ثبت هزینه جدید")
+  }
+})
+
+ipcMain.handle('expenses:delete', async (_e, id) => {
+  try {
+    const prisma = await getPrisma()
+    await prisma.expense.delete({ where: { id: Number(id) } })
+    return ok(true)
+  } catch (e) {
+    return fail(e, "خطا در حذف هزینه")
+  }
+})
+
+
+// ============== INCOMES (درآمدها) ==============
+
+ipcMain.handle('incomes:list', async (_e, filters) => {
+  try {
+    const prisma = await getPrisma()
+    const where = {}
+    if (filters?.startDate && filters?.endDate) {
+      where.date = {
+        gte: new Date(filters.startDate),
+        lte: new Date(filters.endDate)
+      }
+    }
+    const rows = await prisma.income.findMany({
+      where,
+      orderBy: { date: 'desc' }
+    })
+    return ok(rows)
+  } catch (e) {
+    return fail(e, "خطا در خواندن لیست درآمدها")
+  }
+})
+
+ipcMain.handle('incomes:create', async (_e, data) => {
+  try {
+    const prisma = await getPrisma()
+    const amount = Number(data?.amount ?? 0)
+    const category = String(data?.category ?? "").trim()
+    const description = String(data?.description ?? "").trim()
+    const date = data?.date ? new Date(data.date) : new Date()
+
+    if (amount <= 0) return { ok: false, error: "مبلغ نامعتبر" }
+    if (!category) return { ok: false, error: "دسته‌بندی الزامی است" }
+
+    const newIncome = await prisma.income.create({
+      data: { amount, category, description: description || null, date }
+    })
+    return ok(newIncome)
+  } catch (e) {
+    return fail(e, "خطا در ثبت درآمد")
+  }
+})
+
+ipcMain.handle('incomes:delete', async (_e, id) => {
+  try {
+    const prisma = await getPrisma()
+    await prisma.income.delete({ where: { id: Number(id) } })
+    return ok(true)
+  } catch (e) {
+    return fail(e, "خطا در حذف درآمد")
+  }
+})
+
+ipcMain.handle('incomes:getReport', async (_e, filters) => {
+  try {
+    const prisma = await getPrisma()
+    const where = {}
+    const saleWhere = {}
+
+    if (filters?.startDate && filters?.endDate) {
+      const start = new Date(filters.startDate)
+      start.setHours(0, 0, 0, 0)
+      const end = new Date(filters.endDate)
+      end.setHours(23, 59, 59, 999)
+
+      where.date = { gte: start, lte: end }
+      saleWhere.createdAt = { gte: start, lte: end }
+    }
+
+    const manualIncomes = await prisma.income.findMany({ where })
+    const totalManual = manualIncomes.reduce((sum, item) => sum + item.amount, 0)
+
+    const sales = await prisma.sale.findMany({ where: saleWhere })
+    const totalSales = sales.reduce((sum, item) => sum + item.totalAmount, 0)
+
+    return ok({
+      totalManual,
+      totalSales,
+      totalIncomes: totalManual + totalSales
+    })
+  } catch (e) {
+    return fail(e, "خطا در محاسبه گزارش درآمد")
+  }
+})
+
+
+// ============== PETTY CASH (تنخواه) ==============
+
+ipcMain.handle('pettyCash:list', async (_e, filters) => {
+  try {
+    const prisma = await getPrisma()
+    const where = {}
+    if (filters?.startDate && filters?.endDate) {
+      where.date = {
+        gte: new Date(filters.startDate),
+        lte: new Date(filters.endDate)
+      }
+    }
+    const rows = await prisma.pettyCash.findMany({
+      where,
+      orderBy: { date: 'desc' }
+    })
+
+    // محاسبه موجودی کل تنخواه (شارژها منهای هزینه‌ها) در تمام زمان‌ها
+    const allRecords = await prisma.pettyCash.findMany()
+    const totalCharged = allRecords.filter(r => r.type === "CHARGE").reduce((sum, r) => sum + r.amount, 0)
+    const totalSpent = allRecords.filter(r => r.type === "EXPENSE").reduce((sum, r) => sum + r.amount, 0)
+    const currentBalance = totalCharged - totalSpent
+
+    return ok({ rows, currentBalance, totalCharged, totalSpent })
+  } catch (e) {
+    return fail(e, "خطا در خواندن لیست تنخواه")
+  }
+})
+
+ipcMain.handle('pettyCash:create', async (_e, data) => {
+  try {
+    const prisma = await getPrisma()
+    const amount = Number(data?.amount ?? 0)
+    const type = data?.type === "CHARGE" ? "CHARGE" : "EXPENSE"
+    const category = data?.category || null
+    const description = String(data?.description ?? "").trim()
+    const date = data?.date ? new Date(data.date) : new Date()
+
+    if (amount <= 0) return { ok: false, error: "مبلغ باید بیشتر از صفر باشد" }
+
+    const newRecord = await prisma.pettyCash.create({
+      data: { type, amount, category, description, date }
+    })
+    return ok(newRecord)
+  } catch (e) {
+    return fail(e, "خطا در ثبت رکورد تنخواه")
+  }
+})
+
+ipcMain.handle('pettyCash:delete', async (_e, id) => {
+  try {
+    const prisma = await getPrisma()
+    await prisma.pettyCash.delete({ where: { id: Number(id) } })
+    return ok(true)
+  } catch (e) {
+    return fail(e, "خطا در حذف رکورد تنخواه")
+  }
+})
+
+// ============== گزارش جامع هزینه‌ها (ترکیب هزینه‌های جاری + خریدهای انبار + تنخواه) ==============
+// (توجه: این تنها متد expenses:getReport است که باید در فایل باشد)
+
+ipcMain.handle('expenses:getReport', async (_e, filters) => {
+  try {
+    const prisma = await getPrisma()
+    const expenseWhere = {}
+    const txWhere = { type: "IN" }
+    const pettyCashWhere = { type: "EXPENSE" } // فقط هزینه‌های تنخواه رو میخوایم
+
+    if (filters?.startDate && filters?.endDate) {
+      const start = new Date(filters.startDate)
+      start.setHours(0, 0, 0, 0)
+      const end = new Date(filters.endDate)
+      end.setHours(23, 59, 59, 999)
+
+      expenseWhere.date = { gte: start, lte: end }
+      txWhere.createdAt = { gte: start, lte: end }
+      pettyCashWhere.date = { gte: start, lte: end }
+    }
+
+    // ۱. هزینه‌های مستقیم
+    const operationalExpenses = await prisma.expense.findMany({ where: expenseWhere })
+    const totalOperational = operationalExpenses.reduce((sum, item) => sum + item.amount, 0)
+
+    // ۲. هزینه‌های تنخواه
+    const pettyCashExpenses = await prisma.pettyCash.findMany({ where: pettyCashWhere })
+    const totalPettyCashExpenses = pettyCashExpenses.reduce((sum, item) => sum + item.amount, 0)
+
+    // ۳. خریدهای انبار
+    const inventoryTransactions = await prisma.inventoryTransaction.findMany({ where: txWhere })
+    const totalInventoryPurchases = inventoryTransactions.reduce((sum, item) => sum + Number(item.purchasePrice || 0), 0)
+
+    // جمع هزینه‌های عملیاتی (مستقیم + تنخواه)
+    const combinedOperational = totalOperational + totalPettyCashExpenses
+
+    return ok({
+      totalOperational: combinedOperational, // تنخواه به صورت خودکار اینجا جمع شد
+      totalInventoryPurchases,
+      totalExpenses: combinedOperational + totalInventoryPurchases,
+      operationalExpenses,
+      pettyCashExpenses
+    })
+  } catch (e) {
+    return fail(e, "خطا در محاسبه گزارش هزینه‌ها")
+  }
 })
 
 app.whenReady().then(() => {

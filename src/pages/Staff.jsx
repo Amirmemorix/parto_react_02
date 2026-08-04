@@ -1,861 +1,415 @@
 // src/pages/Staff.jsx
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useMemo } from "react"
 import Swal from "sweetalert2"
-import { 
-  IoPersonAddOutline, 
-  IoTrashOutline, 
-  IoCreateOutline,
-  IoTimeOutline,
-  IoCalendarOutline,
-  IoCashOutline,
-  IoCheckmarkCircleOutline,
-  IoCloseOutline,
-  IoRefreshOutline,
-  IoAddOutline,
-  IoGlobeOutline,
-  IoCloudOfflineOutline
-} from "react-icons/io5"
-import { useAuth } from "../context/AuthContext"
+import { IoPeopleOutline, IoTimeOutline, IoListOutline, IoPlayOutline, IoStopOutline, IoTrashOutline, IoCardOutline } from "react-icons/io5"
+
+const PERSIAN_MONTHS = [
+  "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+  "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"
+]
 
 export default function Staff() {
-  const { user, isOnline: contextIsOnline } = useAuth()
-  const [activeTab, setActiveTab] = useState("staff")
-  const [loading, setLoading] = useState(false)
-  const [isOnline, setIsOnline] = useState(navigator.onLine)
-  
-  // ============== STAFF ==============
+  const [activeTab, setActiveTab] = useState("staff") 
   const [staffList, setStaffList] = useState([])
-  const [showStaffModal, setShowStaffModal] = useState(false)
-  const [editingStaff, setEditingStaff] = useState(null)
-  const [staffForm, setStaffForm] = useState({
-    fullName: "",
-    phone: "",
-    email: "",
-    position: "",
-    hourlyWage: "",
-    monthlySalary: "",
-    payType: "hourly",
-    isActive: true
-  })
-
-  // ============== SHIFTS ==============
-  const [shiftsList, setShiftsList] = useState([])
-  const [showShiftModal, setShowShiftModal] = useState(false)
-  const [editingShift, setEditingShift] = useState(null)
-  const [shiftForm, setShiftForm] = useState({
-    name: "",
-    startTime: "09:00",
-    endTime: "17:00",
-    description: "",
-    isActive: true
-  })
-
-  // ============== ATTENDANCE ==============
-  const [attendanceList, setAttendanceList] = useState([])
-  const [showAttendanceModal, setShowAttendanceModal] = useState(false)
-  const [attendanceForm, setAttendanceForm] = useState({
-    staffId: "",
-    shiftId: "",
-    status: "present",
-    note: ""
-  })
-
-  // ============== SALARY ==============
-  const [salaryList, setSalaryList] = useState([])
-  const [showSalaryModal, setShowSalaryModal] = useState(false)
-  const [selectedStaffForSalary, setSelectedStaffForSalary] = useState(null)
-  const [salaryCalculation, setSalaryCalculation] = useState(null)
-  const [salaryForm, setSalaryForm] = useState({
-    bonus: 0,
-    deduction: 0,
-    description: ""
-  })
-
-  // فقط مدیر آنلاین می‌تواند حقوق ببیند
-  const userRole = user?.role || ""
-  const canViewSalary = (contextIsOnline || isOnline) && userRole === "admin"
-
-  // دریافت نقش کاربر و وضعیت آنلاین
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true)
-    const handleOffline = () => setIsOnline(false)
-    
-    window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', handleOffline)
-    
-    loadStaff()
-    loadShifts()
-    loadAttendance()
-    loadSalary()
-    
-    return () => {
-      window.removeEventListener('online', handleOnline)
-      window.removeEventListener('offline', handleOffline)
-    }
-  }, [canViewSalary])
-
-  // ============== LOAD DATA ==============
-  async function loadStaff() {
-    setLoading(true)
-    try {
-      const res = await window.api.staffList()
-      setStaffList(res || [])
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  async function loadShifts() {
-    try {
-      const res = await window.api.shiftsList()
-      setShiftsList(res || [])
-    } catch (err) {
-      console.error(err)
-    }
-  }
-
-  async function loadAttendance() {
-    try {
-      const res = await window.api.attendanceList({})
-      setAttendanceList(res || [])
-    } catch (err) {
-      console.error(err)
-    }
-  }
-
-  async function loadSalary() {
-    if (!canViewSalary) return
-    try {
-      const res = await window.api.salaryList({})
-      setSalaryList(res || [])
-    } catch (err) {
-      console.error(err)
-    }
-  }
-
-  // ============== STAFF CRUD ==============
-  function openAddStaff() {
-    setEditingStaff(null)
-    setStaffForm({
-      fullName: "",
-      phone: "",
-      email: "",
-      position: "",
-      hourlyWage: "",
-      monthlySalary: "",
-      payType: "hourly",
-      isActive: true
-    })
-    setShowStaffModal(true)
-  }
-
-  function openEditStaff(staff) {
-    setEditingStaff(staff)
-    setStaffForm({
-      fullName: staff.fullName,
-      phone: staff.phone || "",
-      email: staff.email || "",
-      position: staff.position,
-      hourlyWage: String(staff.hourlyWage),
-      monthlySalary: String(staff.monthlySalary),
-      payType: staff.payType,
-      isActive: staff.isActive
-    })
-    setShowStaffModal(true)
-  }
-
-  async function saveStaff() {
-    if (!staffForm.fullName.trim()) {
-      Swal.fire({ icon: "error", title: "نام و نام خانوادگی الزامی است", background: "#1a1a1a", color: "#fff" })
-      return
-    }
-
-    setLoading(true)
-    try {
-      const data = {
-        fullName: staffForm.fullName.trim(),
-        phone: staffForm.phone || null,
-        email: staffForm.email || null,
-        position: staffForm.position || "کارمند",
-        hourlyWage: Number(staffForm.hourlyWage) || 0,
-        monthlySalary: Number(staffForm.monthlySalary) || 0,
-        payType: staffForm.payType,
-        isActive: staffForm.isActive
-      }
-
-      if (editingStaff) {
-        await window.api.staffUpdate(editingStaff.id, data)
-        Swal.fire({ icon: "success", title: "ویرایش شد", timer: 1500, background: "#1a1a1a", color: "#fff" })
-      } else {
-        await window.api.staffCreate(data)
-        Swal.fire({ icon: "success", title: "کارمند اضافه شد", timer: 1500, background: "#1a1a1a", color: "#fff" })
-      }
-      setShowStaffModal(false)
-      await loadStaff()
-    } catch (err) {
-      Swal.fire({ icon: "error", title: "خطا", text: err.message, background: "#1a1a1a", color: "#fff" })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-async function deleteStaff(staff) {
-  const result = await Swal.fire({
-    title: "حذف کارمند",
-    text: `آیا از حذف ${staff.fullName} مطمئن هستید؟`,
-    html: `<p class="text-red-400 text-sm">تمام سوابق حضور و غیاب و حقوق این کارمند نیز حذف خواهد شد.</p>`,
-    icon: "warning",
-    showCancelButton: true,
-    confirmButtonText: "بله، حذف کن",
-    cancelButtonText: "انصراف",
-    confirmButtonColor: "#ef4444",
-    background: "#1a1a1a",
-    color: "#fff"
-  })
+  const [sessions, setSessions] = useState([])
+  const [logs, setLogs] = useState([])
+  const [activeSession, setActiveSession] = useState(null)
   
-  if (result.isConfirmed) {
+  const [loading, setLoading] = useState(false)
+  const [selectedMonth, setSelectedMonth] = useState(new Date().toLocaleDateString('fa-IR-u-nu-latn').split('/')[1] - 1) 
+
+  // Add Staff Modal
+  const [isAddOpen, setIsAddOpen] = useState(false)
+  const [formData, setFormData] = useState({ fullName: "", phone: "", nationalId: "", address: "" })
+
+  // Start Shift Modal
+  const [isStartOpen, setIsStartOpen] = useState(false)
+  const [shiftData, setShiftData] = useState({ staffId: "" })
+
+  useEffect(() => {
+    loadData()
+    window.addEventListener('logUpdate', loadData)
+    return () => window.removeEventListener('logUpdate', loadData)
+  }, [])
+
+  async function loadData() {
     setLoading(true)
     try {
-      const res = await window.api.staffDelete(staff.id)
-      if (res?.ok) {
-        await loadStaff()
-        Swal.fire({ icon: "success", title: "حذف شد", timer: 1500, background: "#1a1a1a", color: "#fff" })
-      } else {
-        Swal.fire({ icon: "error", title: "خطا", text: res?.error || "خطا در حذف", background: "#1a1a1a", color: "#fff" })
-      }
-    } catch (err) {
-      Swal.fire({ icon: "error", title: "خطا", text: err.message, background: "#1a1a1a", color: "#fff" })
+      const [staffRes, sessRes, actRes, logsRes] = await Promise.all([
+        window.api.staffList(),
+        window.api.sessionList(),
+        window.api.sessionGetActive(),
+        window.api.logsList()
+      ])
+      setStaffList(staffRes || [])
+      setSessions(sessRes || [])
+      setActiveSession(actRes || null)
+      setLogs(logsRes || [])
     } finally {
       setLoading(false)
     }
   }
-}
 
-  // ============== SHIFTS CRUD ==============
-  function openAddShift() {
-    setEditingShift(null)
-    setShiftForm({ name: "", startTime: "09:00", endTime: "17:00", description: "", isActive: true })
-    setShowShiftModal(true)
+  async function handleAddStaff() {
+    if (!formData.fullName) return Swal.fire({ icon: "error", title: "نام الزامی است", background: '#18181b', color: '#fff' })
+    
+    setLoading(true)
+    try {
+      await window.api.staffCreate(formData)
+      setIsAddOpen(false)
+      loadData()
+      Swal.fire({ icon: "success", title: "پرسنل افزوده شد", timer: 1500, showConfirmButton: false, background: '#18181b', color: '#fff' })
+    } finally {
+      setLoading(false)
+    }
   }
 
-  function openEditShift(shift) {
-    setEditingShift(shift)
-    setShiftForm({
-      name: shift.name,
-      startTime: shift.startTime,
-      endTime: shift.endTime,
-      description: shift.description || "",
-      isActive: shift.isActive
+  // تابع شارژ کیف پول (ماهانه / دوره‌ای) توسط مدیریت
+  async function handleChargeWallet(staff) {
+    Swal.fire({
+      title: `شارژ کیف پول ${staff.fullName}`,
+      text: `موجودی فعلی: ${Number(staff.walletBalance).toLocaleString()} تومان`,
+      input: "number",
+      inputPlaceholder: "مبلغ شارژ به تومان را وارد کنید...",
+      showCancelButton: true,
+      confirmButtonText: "تایید و افزایش موجودی",
+      cancelButtonText: "انصراف",
+      confirmButtonColor: "#10b981",
+      background: '#1a1a1a', color: '#fff',
+      preConfirm: (value) => {
+        const amt = Number(value)
+        if (!amt || amt <= 0) {
+          Swal.showValidationMessage("مبلغ وارد شده نامعتبر است")
+          return false
+        }
+        return amt
+      }
+    }).then(async (result) => {
+      if (result.isConfirmed && result.value) {
+        setLoading(true)
+        try {
+          const res = await window.api.staffChargeWallet(staff.id, result.value)
+          if (res.ok) {
+            loadData()
+            window.dispatchEvent(new Event('shiftUpdate'))
+            Swal.fire({ icon: "success", title: "کیف پول شارژ شد", timer: 1500, showConfirmButton: false, background: '#18181b', color: '#fff' })
+          }
+        } finally {
+          setLoading(false)
+        }
+      }
     })
-    setShowShiftModal(true)
   }
 
-  async function saveShift() {
-    if (!shiftForm.name.trim()) {
-      Swal.fire({ icon: "error", title: "نام شیفت الزامی است", background: "#1a1a1a", color: "#fff" })
-      return
-    }
-
+  async function handleStartShift() {
+    if (!shiftData.staffId) return Swal.fire({ icon: "error", title: "انتخاب کارمند الزامی است", background: '#18181b', color: '#fff' })
+    
     setLoading(true)
     try {
-      const data = {
-        name: shiftForm.name.trim(),
-        startTime: shiftForm.startTime,
-        endTime: shiftForm.endTime,
-        description: shiftForm.description || null,
-        isActive: shiftForm.isActive
-      }
-
-      if (editingShift) {
-        await window.api.shiftsUpdate(editingShift.id, data)
-        Swal.fire({ icon: "success", title: "ویرایش شد", timer: 1500, background: "#1a1a1a", color: "#fff" })
-      } else {
-        await window.api.shiftsCreate(data)
-        Swal.fire({ icon: "success", title: "شیفت اضافه شد", timer: 1500, background: "#1a1a1a", color: "#fff" })
-      }
-      setShowShiftModal(false)
-      await loadShifts()
-    } catch (err) {
-      Swal.fire({ icon: "error", title: "خطا", text: err.message, background: "#1a1a1a", color: "#fff" })
+      const res = await window.api.sessionStart(shiftData.staffId)
+      if (!res.ok) throw new Error(res.error)
+      
+      setIsStartOpen(false)
+      loadData()
+      window.dispatchEvent(new Event('shiftUpdate')) 
+      Swal.fire({ icon: "success", title: "شیفت با موفقیت آغاز شد", timer: 1500, showConfirmButton: false, background: '#18181b', color: '#fff' })
+    } catch (e) {
+      Swal.fire({ icon: "error", title: e.message, background: '#18181b', color: '#fff' })
     } finally {
       setLoading(false)
     }
   }
 
-  async function deleteShift(shift) {
-    const result = await Swal.fire({
-      title: "حذف شیفت",
-      text: `آیا از حذف شیفت ${shift.name} مطمئن هستید؟`,
+  async function handleEndShift() {
+    Swal.fire({
+      title: "پایان شیفت و بستن صندوق",
+      text: "آیا از پایان شیفت مطمئن هستید؟",
       icon: "warning",
       showCancelButton: true,
-      confirmButtonText: "بله",
-      cancelButtonText: "خیر",
+      confirmButtonText: "بله، شیفت بسته شود",
+      cancelButtonText: "انصراف",
       confirmButtonColor: "#ef4444",
-      background: "#1a1a1a",
-      color: "#fff"
-    })
-    if (result.isConfirmed) {
-      await window.api.shiftsDelete(shift.id)
-      await loadShifts()
-      Swal.fire({ icon: "success", title: "حذف شد", timer: 1500, background: "#1a1a1a", color: "#fff" })
-    }
-  }
-
-  // ============== ATTENDANCE ==============
-  function openAttendanceModal() {
-    setAttendanceForm({ staffId: "", shiftId: "", status: "present", note: "" })
-    setShowAttendanceModal(true)
-  }
-
-  async function checkIn() {
-    if (!attendanceForm.staffId || !attendanceForm.shiftId) {
-      Swal.fire({ icon: "error", title: "لطفاً کارمند و شیفت را انتخاب کنید", background: "#1a1a1a", color: "#fff" })
-      return
-    }
-
-    setLoading(true)
-    try {
-      await window.api.attendanceCheckIn({
-        staffId: Number(attendanceForm.staffId),
-        shiftId: Number(attendanceForm.shiftId),
-        status: attendanceForm.status,
-        note: attendanceForm.note || null
-      })
-      Swal.fire({ icon: "success", title: "ورود ثبت شد", timer: 1500, background: "#1a1a1a", color: "#fff" })
-      setShowAttendanceModal(false)
-      await loadAttendance()
-    } catch (err) {
-      Swal.fire({ icon: "error", title: "خطا", text: err.message, background: "#1a1a1a", color: "#fff" })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  async function checkOut(attendanceId) {
-    const result = await Swal.fire({
-      title: "ثبت خروج",
-      text: "آیا از ثبت خروج مطمئن هستید؟",
-      icon: "question",
-      showCancelButton: true,
-      confirmButtonText: "بله",
-      cancelButtonText: "خیر",
-      background: "#1a1a1a",
-      color: "#fff"
-    })
-    if (result.isConfirmed) {
-      setLoading(true)
-      try {
-        await window.api.attendanceCheckOut(attendanceId)
-        Swal.fire({ icon: "success", title: "خروج ثبت شد", timer: 1500, background: "#1a1a1a", color: "#fff" })
-        await loadAttendance()
-      } catch (err) {
-        Swal.fire({ icon: "error", title: "خطا", text: err.message, background: "#1a1a1a", color: "#fff" })
-      } finally {
-        setLoading(false)
+      background: '#1a1a1a', color: '#fff'
+    }).then(async (result) => {
+      if (result.isConfirmed) {
+        setLoading(true)
+        try {
+          await window.api.sessionEnd(activeSession.id)
+          loadData()
+          window.dispatchEvent(new Event('shiftUpdate'))
+          Swal.fire({ icon: "success", title: "صندوق بسته شد", timer: 1500, showConfirmButton: false, background: '#18181b', color: '#fff' })
+        } finally {
+          setLoading(false)
+        }
       }
-    }
-  }
-
-  // ============== SALARY ==============
-  async function calculateSalary(staff) {
-    if (!canViewSalary) {
-      Swal.fire({ icon: "error", title: "دسترسی محدود", text: "شما مجوز مشاهده حقوق را ندارید", background: "#1a1a1a", color: "#fff" })
-      return
-    }
-    
-    const now = new Date()
-    const year = now.getFullYear()
-    const month = now.getMonth() + 1
-
-    setLoading(true)
-    try {
-      const res = await window.api.salaryCalculate(staff.id, year, month)
-      setSelectedStaffForSalary(staff)
-      setSalaryCalculation(res)
-      setSalaryForm({ bonus: 0, deduction: 0, description: "" })
-      setShowSalaryModal(true)
-    } catch (err) {
-      Swal.fire({ icon: "error", title: "خطا", text: err.message, background: "#1a1a1a", color: "#fff" })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  async function saveSalary() {
-    if (!salaryCalculation) return
-
-    setLoading(true)
-    try {
-      const netAmount = salaryCalculation.baseAmount + salaryForm.bonus - salaryForm.deduction
-      await window.api.salarySave({
-        staffId: selectedStaffForSalary.id,
-        year: salaryCalculation.year,
-        month: salaryCalculation.month,
-        totalHours: salaryCalculation.totalHours,
-        baseAmount: salaryCalculation.baseAmount,
-        bonus: salaryForm.bonus,
-        deduction: salaryForm.deduction,
-        netAmount: netAmount,
-        description: salaryForm.description || null,
-        status: "pending"
-      })
-      Swal.fire({ icon: "success", title: "حقوق محاسبه شد", timer: 1500, background: "#1a1a1a", color: "#fff" })
-      setShowSalaryModal(false)
-      await loadSalary()
-    } catch (err) {
-      Swal.fire({ icon: "error", title: "خطا", text: err.message, background: "#1a1a1a", color: "#fff" })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  async function paySalary(salary) {
-    if (!canViewSalary) return
-    
-    const result = await Swal.fire({
-      title: "تسویه حقوق",
-      text: `آیا از پرداخت حقوق ${salary.staff?.fullName} مطمئن هستید؟`,
-      icon: "question",
-      showCancelButton: true,
-      confirmButtonText: "بله، پرداخت شد",
-      cancelButtonText: "خیر",
-      background: "#1a1a1a",
-      color: "#fff"
     })
-    if (result.isConfirmed) {
-      await window.api.salaryPay(salary.id)
-      await loadSalary()
-      Swal.fire({ icon: "success", title: "پرداخت ثبت شد", timer: 1500, background: "#1a1a1a", color: "#fff" })
+  }
+
+  async function handleDeleteStaff(id) {
+    if(confirm("آیا از حذف این پرسنل و تمامی لاگ‌های آن مطمئن هستید؟")) {
+      await window.api.staffDelete(id)
+      loadData()
     }
   }
 
-  function getStatusBadge(status) {
-    switch (status) {
-      case "present": return <span className="px-2 py-1 rounded-full text-xs bg-emerald-500/20 text-emerald-400">حاضر</span>
-      case "absent": return <span className="px-2 py-1 rounded-full text-xs bg-red-500/20 text-red-400">غایب</span>
-      case "late": return <span className="px-2 py-1 rounded-full text-xs bg-yellow-500/20 text-yellow-400">تأخیر</span>
-      case "vacation": return <span className="px-2 py-1 rounded-full text-xs bg-blue-500/20 text-blue-400">مرخصی</span>
-      case "sick": return <span className="px-2 py-1 rounded-full text-xs bg-purple-500/20 text-purple-400">بیماری</span>
-      default: return <span className="px-2 py-1 rounded-full text-xs bg-zinc-500/20 text-zinc-400">نامشخص</span>
-    }
-  }
+  const filteredSessions = useMemo(() => {
+    return sessions.filter(s => {
+      const pMonth = new Date(s.startTime).toLocaleDateString('fa-IR-u-nu-latn').split('/')[1] - 1
+      return pMonth === Number(selectedMonth)
+    })
+  }, [sessions, selectedMonth])
 
-  function getPayTypeLabel(payType) {
-    switch (payType) {
-      case "hourly": return "ساعتی"
-      case "monthly": return "ماهانه"
-      case "contract": return "قراردادی"
-      default: return payType
-    }
-  }
+  const monthlyStats = useMemo(() => {
+    const stats = {}
+    filteredSessions.forEach(s => {
+      if (!stats[s.staff.fullName]) stats[s.staff.fullName] = 0
+      stats[s.staff.fullName] += (s.workHours || 0)
+    })
+    return stats
+  }, [filteredSessions])
 
-  const onlineStatus = contextIsOnline || isOnline
+  // پیدا کردن موجودی کیف پول کارمند انتخاب شده برای پیش‌نمایش در مودال
+  const selectedStaffWallet = useMemo(() => {
+    if (!shiftData.staffId) return 0
+    const found = staffList.find(s => s.id === Number(shiftData.staffId))
+    return found ? found.walletBalance : 0
+  }, [shiftData.staffId, staffList])
 
   return (
-    <div className="p-6">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6">
+    <div className="p-6 md:p-10 max-w-[1600px] mx-auto">
+      {/* HEADER */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-8">
         <div>
-          <h1 className="text-2xl font-extrabold text-white">مدیریت کارکنان</h1>
-          <div className="text-sm text-zinc-400 mt-1">مدیریت شیفت‌ها، حضور و غیاب و حقوق</div>
+          <h1 className="text-3xl font-extrabold text-white tracking-tight">مدیریت پرسنل و شیفت‌ها</h1>
+          <div className="text-sm text-zinc-400 mt-2">کنترل ورود و خروج، موجودی ثابت و لاگ زنده سیستم</div>
         </div>
-        
-      </div>
 
-      {/* Tabs */}
-      <div className="flex gap-2 mb-6 border-b border-white/10 pb-2 overflow-auto no-scrollbar">
-        <button
-          onClick={() => setActiveTab("staff")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all duration-200 ${
-            activeTab === "staff" ? "bg-blue-600 text-white" : "text-zinc-400 hover:text-white hover:bg-white/5"
-          }`}
-        >
-          <IoPersonAddOutline size={18} />
-          کارکنان
-          <span className="text-xs bg-white/20 px-1.5 py-0.5 rounded-full">{staffList.length}</span>
-        </button>
-        <button
-          onClick={() => setActiveTab("shifts")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all duration-200 ${
-            activeTab === "shifts" ? "bg-emerald-600 text-white" : "text-zinc-400 hover:text-white hover:bg-white/5"
-          }`}
-        >
-          <IoTimeOutline size={18} />
-          شیفت‌ها
-          <span className="text-xs bg-white/20 px-1.5 py-0.5 rounded-full">{shiftsList.length}</span>
-        </button>
-        <button
-          onClick={() => setActiveTab("attendance")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all duration-200 ${
-            activeTab === "attendance" ? "bg-purple-600 text-white" : "text-zinc-400 hover:text-white hover:bg-white/5"
-          }`}
-        >
-          <IoCalendarOutline size={18} />
-          حضور و غیاب
-        </button>
-        {canViewSalary && (
-          <button
-            onClick={() => setActiveTab("salary")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all duration-200 ${
-              activeTab === "salary" ? "bg-orange-600 text-white" : "text-zinc-400 hover:text-white hover:bg-white/5"
-            }`}
-          >
-            <IoCashOutline size={18} />
-            حقوق
-          </button>
-        )}
-      </div>
-
-      {/* ============== ادامه کد (همان کد قبلی از اینجا به بعد) ============== */}
-      {/* STAFF TABLE */}
-      {activeTab === "staff" && (
-        <div>
-          <div className="flex justify-end mb-4">
-            <button onClick={openAddStaff} className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm">
-              <IoPersonAddOutline className="inline ml-1" />
-              کارمند جدید
-            </button>
-          </div>
-
-          <div className="rounded-3xl border border-white/10 bg-zinc-950/60 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-white/5 text-zinc-300">
-                  <tr>
-                    <th className="p-4 text-right font-semibold">نام</th>
-                    <th className="p-4 text-right font-semibold">سمت</th>
-                    <th className="p-4 text-right font-semibold">نوع حقوق</th>
-                    <th className="p-4 text-right font-semibold">مبلغ</th>
-                    <th className="p-4 text-right font-semibold">وضعیت</th>
-                    <th className="p-4 text-center font-semibold">عملیات</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {staffList.map((staff) => (
-                    <tr key={staff.id} className="border-t border-white/10 hover:bg-white/[0.03]">
-                      <td className="p-4 text-zinc-100 font-medium">{staff.fullName}</td>
-                      <td className="p-4 text-zinc-400">{staff.position}</td>
-                      <td className="p-4 text-zinc-400">{getPayTypeLabel(staff.payType)}</td>
-                      <td className="p-4 text-emerald-400">
-                        {staff.payType === "hourly" 
-                          ? `${staff.hourlyWage.toLocaleString()} تومان/ساعت`
-                          : `${staff.monthlySalary.toLocaleString()} تومان/ماه`}
-                       </td>
-                      <td className="p-4">
-                        {staff.isActive 
-                          ? <span className="px-2 py-1 rounded-full text-xs bg-emerald-500/20 text-emerald-400">فعال</span>
-                          : <span className="px-2 py-1 rounded-full text-xs bg-red-500/20 text-red-400">غیرفعال</span>}
-                       </td>
-                      <td className="p-4">
-                        <div className="flex items-center justify-center gap-2">
-                          <button onClick={() => openEditStaff(staff)} className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-yellow-200 text-xs">
-                            <IoCreateOutline className="inline ml-1" /> ویرایش
-                          </button>
-                          <button onClick={() => deleteStaff(staff)} className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-red-200 text-xs">
-                            <IoTrashOutline className="inline ml-1" /> حذف
-                          </button>
-                        </div>
-                       </td>
-                    </tr>
-                  ))}
-                  {staffList.length === 0 && (
-                    <tr><td colSpan={6} className="p-10 text-center text-zinc-400">کارمندی ثبت نشده</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SHIFTS TABLE */}
-      {activeTab === "shifts" && (
-        <div>
-          <div className="flex justify-end mb-4">
-            <button onClick={openAddShift} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm">
-              <IoAddOutline className="inline ml-1" />
-              شیفت جدید
-            </button>
-          </div>
-
-          <div className="rounded-3xl border border-white/10 bg-zinc-950/60 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-white/5 text-zinc-300">
-                  <tr>
-                    <th className="p-4 text-right font-semibold">نام شیفت</th>
-                    <th className="p-4 text-right font-semibold">ساعت شروع</th>
-                    <th className="p-4 text-right font-semibold">ساعت پایان</th>
-                    <th className="p-4 text-right font-semibold">توضیحات</th>
-                    <th className="p-4 text-right font-semibold">وضعیت</th>
-                    <th className="p-4 text-center font-semibold">عملیات</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shiftsList.map((shift) => (
-                    <tr key={shift.id} className="border-t border-white/10 hover:bg-white/[0.03]">
-                      <td className="p-4 text-zinc-100 font-medium">{shift.name}</td>
-                      <td className="p-4 text-zinc-400">{shift.startTime}</td>
-                      <td className="p-4 text-zinc-400">{shift.endTime}</td>
-                      <td className="p-4 text-zinc-400">{shift.description || "—"}</td>
-                      <td className="p-4">
-                        {shift.isActive 
-                          ? <span className="px-2 py-1 rounded-full text-xs bg-emerald-500/20 text-emerald-400">فعال</span>
-                          : <span className="px-2 py-1 rounded-full text-xs bg-red-500/20 text-red-400">غیرفعال</span>}
-                       </td>
-                      <td className="p-4">
-                        <div className="flex items-center justify-center gap-2">
-                          <button onClick={() => openEditShift(shift)} className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-yellow-200 text-xs">
-                            <IoCreateOutline className="inline ml-1" /> ویرایش
-                          </button>
-                          <button onClick={() => deleteShift(shift)} className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-red-200 text-xs">
-                            <IoTrashOutline className="inline ml-1" /> حذف
-                          </button>
-                        </div>
-                       </td>
-                    </tr>
-                  ))}
-                  {shiftsList.length === 0 && (
-                    <tr><td colSpan={6} className="p-10 text-center text-zinc-400">شیفتی ثبت نشده</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ATTENDANCE TABLE */}
-      {activeTab === "attendance" && (
-        <div>
-          <div className="flex justify-end mb-4">
-            <button onClick={openAttendanceModal} className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm">
-              <IoCalendarOutline className="inline ml-1" />
-              ثبت ورود
-            </button>
-          </div>
-
-          <div className="rounded-3xl border border-white/10 bg-zinc-950/60 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-white/5 text-zinc-300">
-                  <tr>
-                    <th className="p-4 text-right font-semibold">کارمند</th>
-                    <th className="p-4 text-right font-semibold">شیفت</th>
-                    <th className="p-4 text-right font-semibold">تاریخ</th>
-                    <th className="p-4 text-right font-semibold">ورود</th>
-                    <th className="p-4 text-right font-semibold">خروج</th>
-                    <th className="p-4 text-right font-semibold">ساعت کاری</th>
-                    <th className="p-4 text-right font-semibold">وضعیت</th>
-                    <th className="p-4 text-center font-semibold">عملیات</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {attendanceList.map((att) => (
-                    <tr key={att.id} className="border-t border-white/10 hover:bg-white/[0.03]">
-                      <td className="p-4 text-zinc-100">{att.staff?.fullName}</td>
-                      <td className="p-4 text-zinc-400">{att.shift?.name}</td>
-                      <td className="p-4 text-zinc-400">{new Date(att.date).toLocaleDateString("fa-IR")}</td>
-                      <td className="p-4 text-zinc-400">{new Date(att.checkIn).toLocaleTimeString("fa-IR")}</td>
-                      <td className="p-4 text-zinc-400">{att.checkOut ? new Date(att.checkOut).toLocaleTimeString("fa-IR") : "—"}</td>
-                      <td className="p-4 text-emerald-400">{att.workHours ? `${att.workHours} ساعت` : "—"}</td>
-                      <td className="p-4">{getStatusBadge(att.status)}</td>
-                      <td className="p-4">
-                        <div className="flex items-center justify-center gap-2">
-                          {!att.checkOut && (
-                            <button onClick={() => checkOut(att.id)} className="px-3 py-2 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 text-xs">
-                              <IoCheckmarkCircleOutline className="inline ml-1" /> خروج
-                            </button>
-                          )}
-                        </div>
-                       </td>
-                     </tr>
-                  ))}
-                  {attendanceList.length === 0 && (
-                    <tr><td colSpan={8} className="p-10 text-center text-zinc-400">ثبتی وجود ندارد</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SALARY TABLE - فقط برای مدیر آنلاین */}
-      {canViewSalary && activeTab === "salary" && (
-        <div>
-          <div className="rounded-3xl border border-white/10 bg-zinc-950/60 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-white/5 text-zinc-300">
-                  <tr>
-                    <th className="p-4 text-right font-semibold">کارمند</th>
-                    <th className="p-4 text-right font-semibold">ماه/سال</th>
-                    <th className="p-4 text-right font-semibold">ساعت کاری</th>
-                    <th className="p-4 text-right font-semibold">مبلغ پایه</th>
-                    <th className="p-4 text-right font-semibold">پاداش</th>
-                    <th className="p-4 text-right font-semibold">کسری</th>
-                    <th className="p-4 text-right font-semibold">مبلغ نهایی</th>
-                    <th className="p-4 text-right font-semibold">وضعیت</th>
-                    <th className="p-4 text-center font-semibold">عملیات</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {salaryList.map((salary) => (
-                    <tr key={salary.id} className="border-t border-white/10 hover:bg-white/[0.03]">
-                      <td className="p-4 text-zinc-100">{salary.staff?.fullName}</td>
-                      <td className="p-4 text-zinc-400">{salary.year}/{salary.month}</td>
-                      <td className="p-4 text-zinc-400">{salary.totalHours} ساعت</td>
-                      <td className="p-4 text-emerald-400">{salary.baseAmount.toLocaleString()} تومان</td>
-                      <td className="p-4 text-green-400">{salary.bonus.toLocaleString()} تومان</td>
-                      <td className="p-4 text-red-400">{salary.deduction.toLocaleString()} تومان</td>
-                      <td className="p-4 text-white font-bold">{salary.netAmount.toLocaleString()} تومان</td>
-                      <td className="p-4">
-                        {salary.status === "paid" 
-                          ? <span className="px-2 py-1 rounded-full text-xs bg-emerald-500/20 text-emerald-400">پرداخت شده</span>
-                          : <span className="px-2 py-1 rounded-full text-xs bg-yellow-500/20 text-yellow-400">در انتظار</span>}
-                      </td>
-                      <td className="p-4">
-                        <div className="flex items-center justify-center gap-2">
-                          <button onClick={() => calculateSalary(salary.staff)} className="px-3 py-2 rounded-xl bg-blue-600/30 hover:bg-blue-600/50 text-blue-200 text-xs">
-                            <IoRefreshOutline className="inline ml-1" /> محاسبه
-                          </button>
-                          {salary.status !== "paid" && (
-                            <button onClick={() => paySalary(salary)} className="px-3 py-2 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 text-xs">
-                              <IoCashOutline className="inline ml-1" /> تسویه
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {salaryList.length === 0 && (
-                    <tr><td colSpan={9} className="p-10 text-center text-zinc-400">هیچ حقوقی ثبت نشده</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ============== MODALS (همان کد قبلی) ============== */}
-      {/* STAFF MODAL */}
-      {showStaffModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setShowStaffModal(false)}>
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-zinc-950 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="border-b border-white/10 px-5 py-4 flex justify-between items-center">
-              <h2 className="text-lg font-extrabold text-white">{editingStaff ? "ویرایش کارمند" : "کارمند جدید"}</h2>
-              <button onClick={() => setShowStaffModal(false)} className="text-zinc-400 hover:text-white"><IoCloseOutline size={24} /></button>
-            </div>
-            <div className="p-5 space-y-4">
-              <input type="text" placeholder="نام و نام خانوادگی *" value={staffForm.fullName} onChange={(e) => setStaffForm({...staffForm, fullName: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" />
-              <input type="tel" placeholder="شماره تماس" value={staffForm.phone} onChange={(e) => setStaffForm({...staffForm, phone: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" />
-              <input type="email" placeholder="ایمیل" value={staffForm.email} onChange={(e) => setStaffForm({...staffForm, email: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" />
-              <input type="text" placeholder="سمت" value={staffForm.position} onChange={(e) => setStaffForm({...staffForm, position: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" />
-              
-              <select value={staffForm.payType} onChange={(e) => setStaffForm({...staffForm, payType: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white">
-                <option value="hourly">ساعتی</option>
-                <option value="monthly">ماهانه ثابت</option>
-              </select>
-              
-              {staffForm.payType === "hourly" ? (
-                <input type="number" placeholder="حقوق ساعتی (تومان)" value={staffForm.hourlyWage} onChange={(e) => setStaffForm({...staffForm, hourlyWage: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" />
-              ) : (
-                <input type="number" placeholder="حقوق ماهانه (تومان)" value={staffForm.monthlySalary} onChange={(e) => setStaffForm({...staffForm, monthlySalary: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" />
-              )}
-              
-              <label className="flex items-center gap-2 text-zinc-300"><input type="checkbox" checked={staffForm.isActive} onChange={(e) => setStaffForm({...staffForm, isActive: e.target.checked})} className="rounded" /> فعال</label>
-            </div>
-            <div className="border-t border-white/10 px-5 py-4 flex justify-end gap-2">
-              <button onClick={() => setShowStaffModal(false)} className="px-4 py-2 rounded-xl bg-white/5 text-zinc-300">انصراف</button>
-              <button onClick={saveStaff} disabled={loading} className="px-4 py-2 rounded-xl bg-blue-600 text-white">ذخیره</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SHIFT MODAL */}
-      {showShiftModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setShowShiftModal(false)}>
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-zinc-950 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="border-b border-white/10 px-5 py-4 flex justify-between items-center">
-              <h2 className="text-lg font-extrabold text-white">{editingShift ? "ویرایش شیفت" : "شیفت جدید"}</h2>
-              <button onClick={() => setShowShiftModal(false)} className="text-zinc-400 hover:text-white"><IoCloseOutline size={24} /></button>
-            </div>
-            <div className="p-5 space-y-4">
-              <input type="text" placeholder="نام شیفت *" value={shiftForm.name} onChange={(e) => setShiftForm({...shiftForm, name: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" />
-              <div className="flex gap-3"><input type="time" value={shiftForm.startTime} onChange={(e) => setShiftForm({...shiftForm, startTime: e.target.value})} className="flex-1 rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" /><input type="time" value={shiftForm.endTime} onChange={(e) => setShiftForm({...shiftForm, endTime: e.target.value})} className="flex-1 rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" /></div>
-              <textarea placeholder="توضیحات" value={shiftForm.description} onChange={(e) => setShiftForm({...shiftForm, description: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" rows="2"></textarea>
-              <label className="flex items-center gap-2 text-zinc-300"><input type="checkbox" checked={shiftForm.isActive} onChange={(e) => setShiftForm({...shiftForm, isActive: e.target.checked})} className="rounded" /> فعال</label>
-            </div>
-            <div className="border-t border-white/10 px-5 py-4 flex justify-end gap-2">
-              <button onClick={() => setShowShiftModal(false)} className="px-4 py-2 rounded-xl bg-white/5 text-zinc-300">انصراف</button>
-              <button onClick={saveShift} disabled={loading} className="px-4 py-2 rounded-xl bg-emerald-600 text-white">ذخیره</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ATTENDANCE MODAL */}
-      {showAttendanceModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setShowAttendanceModal(false)}>
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-zinc-950 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="border-b border-white/10 px-5 py-4 flex justify-between items-center">
-              <h2 className="text-lg font-extrabold text-white">ثبت ورود</h2>
-              <button onClick={() => setShowAttendanceModal(false)} className="text-zinc-400 hover:text-white"><IoCloseOutline size={24} /></button>
-            </div>
-            <div className="p-5 space-y-4">
-              <select value={attendanceForm.staffId} onChange={(e) => setAttendanceForm({...attendanceForm, staffId: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white">
-                <option value="">انتخاب کارمند</option>
-                {staffList.filter(s => s.isActive).map(s => <option key={s.id} value={s.id}>{s.fullName}</option>)}
-              </select>
-              <select value={attendanceForm.shiftId} onChange={(e) => setAttendanceForm({...attendanceForm, shiftId: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white">
-                <option value="">انتخاب شیفت</option>
-                {shiftsList.filter(s => s.isActive).map(s => <option key={s.id} value={s.id}>{s.name} ({s.startTime} - {s.endTime})</option>)}
-              </select>
-              <select value={attendanceForm.status} onChange={(e) => setAttendanceForm({...attendanceForm, status: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white">
-                <option value="present">حاضر</option>
-                <option value="late">تأخیر</option>
-                <option value="vacation">مرخصی</option>
-                <option value="sick">بیماری</option>
-              </select>
-              <textarea placeholder="توضیحات" value={attendanceForm.note} onChange={(e) => setAttendanceForm({...attendanceForm, note: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" rows="2"></textarea>
-            </div>
-            <div className="border-t border-white/10 px-5 py-4 flex justify-end gap-2">
-              <button onClick={() => setShowAttendanceModal(false)} className="px-4 py-2 rounded-xl bg-white/5 text-zinc-300">انصراف</button>
-              <button onClick={checkIn} disabled={loading} className="px-4 py-2 rounded-xl bg-purple-600 text-white">ثبت ورود</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SALARY MODAL - فقط برای مدیر آنلاین */}
-      {canViewSalary && showSalaryModal && salaryCalculation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setShowSalaryModal(false)}>
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-zinc-950 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="border-b border-white/10 px-5 py-4 flex justify-between items-center">
-              <h2 className="text-lg font-extrabold text-white">محاسبه حقوق</h2>
-              <button onClick={() => setShowSalaryModal(false)} className="text-zinc-400 hover:text-white"><IoCloseOutline size={24} /></button>
-            </div>
-            <div className="p-5 space-y-4">
-              <div className="bg-white/5 rounded-xl p-3 space-y-2">
-                <div className="flex justify-between"><span className="text-zinc-400">کارمند:</span><span className="text-white">{selectedStaffForSalary?.fullName}</span></div>
-                <div className="flex justify-between"><span className="text-zinc-400">ماه/سال:</span><span className="text-white">{salaryCalculation.year}/{salaryCalculation.month}</span></div>
-                <div className="flex justify-between"><span className="text-zinc-400">ساعت کاری:</span><span className="text-emerald-400">{salaryCalculation.totalHours} ساعت</span></div>
-                <div className="flex justify-between"><span className="text-zinc-400">مبلغ پایه:</span><span className="text-emerald-400">{salaryCalculation.baseAmount.toLocaleString()} تومان</span></div>
+        <div className="bg-zinc-900/80 border border-white/10 rounded-2xl p-2 flex items-center gap-4 shadow-xl">
+          {activeSession ? (
+            <>
+              <div className="px-4">
+                <div className="text-xs text-zinc-400">شیفت فعال:</div>
+                <div className="text-sm font-bold text-emerald-400">{activeSession.staff.fullName}</div>
               </div>
-              <input type="number" placeholder="پاداش (تومان)" value={salaryForm.bonus} onChange={(e) => setSalaryForm({...salaryForm, bonus: Number(e.target.value)})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" />
-              <input type="number" placeholder="کسری (تومان)" value={salaryForm.deduction} onChange={(e) => setSalaryForm({...salaryForm, deduction: Number(e.target.value)})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" />
-              <textarea placeholder="توضیحات" value={salaryForm.description} onChange={(e) => setSalaryForm({...salaryForm, description: e.target.value})} className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white" rows="2"></textarea>
-              <div className="bg-emerald-500/10 rounded-xl p-3"><div className="flex justify-between"><span className="text-white">مبلغ نهایی:</span><span className="text-xl font-bold text-emerald-400">{(salaryCalculation.baseAmount + salaryForm.bonus - salaryForm.deduction).toLocaleString()} تومان</span></div></div>
+              <button onClick={handleEndShift} className="flex items-center gap-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 px-4 py-2.5 rounded-xl text-sm font-bold transition-all border border-red-500/20">
+                <IoStopOutline size={18} /> بستن شیفت
+              </button>
+            </>
+          ) : (
+            <button onClick={() => { setShiftData({ staffId: "" }); setIsStartOpen(true) }} className="flex items-center gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 px-6 py-2.5 rounded-xl text-sm font-bold transition-all border border-emerald-500/20 w-full sm:w-auto">
+              <IoPlayOutline size={18} /> شروع کار (باز کردن صندوق)
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* TABS */}
+      <div className="flex gap-2 mb-6 border-b border-white/10 pb-4 overflow-x-auto">
+        <button onClick={() => setActiveTab("staff")} className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${activeTab === "staff" ? "bg-blue-600 text-white shadow-lg shadow-blue-900/20" : "bg-white/5 text-zinc-400 hover:text-white"}`}>
+          <IoPeopleOutline size={18} /> لیست کارکنان
+        </button>
+        <button onClick={() => setActiveTab("sessions")} className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${activeTab === "sessions" ? "bg-blue-600 text-white shadow-lg shadow-blue-900/20" : "bg-white/5 text-zinc-400 hover:text-white"}`}>
+          <IoTimeOutline size={18} /> ورود و خروج / کارکرد
+        </button>
+        <button onClick={() => setActiveTab("logs")} className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium transition-all whitespace-nowrap ${activeTab === "logs" ? "bg-blue-600 text-white shadow-lg shadow-blue-900/20" : "bg-white/5 text-zinc-400 hover:text-white"}`}>
+          <IoListOutline size={18} /> لاگ فعالیت‌های سیستم
+        </button>
+      </div>
+
+      {/* TAB CONTENT: STAFF */}
+      {activeTab === "staff" && (
+        <div className="space-y-6 animate-in fade-in">
+          <div className="flex justify-between items-center">
+            <h2 className="text-xl font-bold text-white">پرسنل مجموعه</h2>
+            <button onClick={() => { setFormData({ fullName: "", phone: "", nationalId: "", address: "" }); setIsAddOpen(true) }} className="px-4 py-2 bg-white text-black font-bold rounded-xl hover:bg-zinc-200 transition-all text-sm">
+              + افزودن کارمند
+            </button>
+          </div>
+          
+          <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-4">
+            {staffList.map(staff => (
+              <div key={staff.id} className="bg-zinc-900/50 border border-white/5 rounded-3xl p-5 relative group flex flex-col justify-between min-h-[220px]">
+                <div className="absolute top-4 right-4 bg-blue-500/10 text-blue-400 p-2 rounded-xl"><IoPeopleOutline size={20} /></div>
+                <button onClick={() => handleDeleteStaff(staff.id)} className="absolute top-4 left-4 text-zinc-600 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 p-2">
+                  <IoTrashOutline size={18} />
+                </button>
+                <div className="mt-8">
+                  <h3 className="text-lg font-bold text-white">{staff.fullName}</h3>
+                  <div className="text-xs text-zinc-400 mt-2 space-y-1">
+                    <div>کد ملی: <span className="text-zinc-300 font-mono">{staff.nationalId || "ثبت نشده"}</span></div>
+                    <div>تماس: <span className="text-zinc-300 font-mono">{staff.phone || "ثبت نشده"}</span></div>
+                  </div>
+                </div>
+
+                {/* نمایش کیف پول و دکمه شارژ ماهانه */}
+                <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between">
+                  <div className="text-xs text-zinc-400">
+                    اعتبار کیف پول: <span className="text-emerald-400 font-bold font-mono block text-sm mt-0.5">{Number(staff.walletBalance).toLocaleString("fa-IR")} تومان</span>
+                  </div>
+                  <button onClick={() => handleChargeWallet(staff)} className="px-3 py-1.5 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20 text-xs font-bold rounded-xl transition-all flex items-center gap-1">
+                    <IoCardOutline size={14} /> شارژ ماهانه
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB CONTENT: SESSIONS & HOURS */}
+      {activeTab === "sessions" && (
+        <div className="space-y-6 animate-in fade-in">
+          <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-zinc-900/30 p-4 rounded-2xl border border-white/5">
+            <h2 className="text-lg font-bold text-white">گزارش کارکرد ماهانه</h2>
+            <select value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)} className="bg-black/50 border border-white/10 rounded-xl px-4 py-2 text-white outline-none min-w-[200px]">
+              {PERSIAN_MONTHS.map((m, i) => <option key={i} value={i} className="bg-zinc-900">{m}</option>)}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 rounded-3xl border border-white/10 bg-zinc-900/50 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-right">
+                  <thead className="bg-zinc-950/50 text-zinc-400">
+                    <tr>
+                      <th className="p-4">پرسنل</th>
+                      <th className="p-4 text-center">ورود</th>
+                      <th className="p-4 text-center">خروج</th>
+                      <th className="p-4 text-center">کارکرد شیفت</th>
+                      <th className="p-4 text-center">وضعیت</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {filteredSessions.map(sess => (
+                      <tr key={sess.id} className="hover:bg-white/[0.02]">
+                        <td className="p-4 font-bold text-white">{sess.staff.fullName}</td>
+                        <td className="p-4 text-center text-zinc-300 font-mono text-xs" dir="ltr">{new Date(sess.startTime).toLocaleString('fa-IR')}</td>
+                        <td className="p-4 text-center text-zinc-300 font-mono text-xs" dir="ltr">{sess.endTime ? new Date(sess.endTime).toLocaleString('fa-IR') : "—"}</td>
+                        <td className="p-4 text-center font-bold text-blue-400">{sess.workHours ? `${sess.workHours} ساعت` : "—"}</td>
+                        <td className="p-4 text-center">
+                          {sess.status === "OPEN" ? <span className="bg-emerald-500/10 text-emerald-400 px-2 py-1 rounded text-[10px]">در حال کار</span> : <span className="bg-zinc-800 text-zinc-400 px-2 py-1 rounded text-[10px]">پایان یافته</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div className="border-t border-white/10 px-5 py-4 flex justify-end gap-2">
-              <button onClick={() => setShowSalaryModal(false)} className="px-4 py-2 rounded-xl bg-white/5 text-zinc-300">انصراف</button>
-              <button onClick={saveSalary} disabled={loading} className="px-4 py-2 rounded-xl bg-orange-600 text-white">ذخیره حقوق</button>
+
+            <div className="rounded-3xl border border-white/10 bg-zinc-900/50 p-6 h-fit">
+              <h3 className="text-sm font-bold text-zinc-300 mb-4 border-b border-white/5 pb-3">جمع ساعت کارکرد ({PERSIAN_MONTHS[selectedMonth]})</h3>
+              <div className="space-y-3">
+                {Object.entries(monthlyStats).map(([name, hours]) => (
+                  <div key={name} className="flex justify-between items-center bg-black/30 p-3 rounded-xl border border-white/5">
+                    <span className="text-white font-medium">{name}</span>
+                    <span className="text-emerald-400 font-bold font-mono">{hours.toFixed(2)} ساعت</span>
+                  </div>
+                ))}
+                {Object.keys(monthlyStats).length === 0 && <div className="text-center text-zinc-500 py-4 text-xs">در این ماه کارکردی ثبت نشده</div>}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB CONTENT: LOGS */}
+      {activeTab === "logs" && (
+        <div className="rounded-3xl border border-white/10 bg-zinc-900/50 overflow-hidden animate-in fade-in">
+          <div className="px-6 py-5 border-b border-white/5 bg-white/[0.02]">
+            <h2 className="font-medium text-zinc-200">تاریخچه دقیق سیستم (Audit Log)</h2>
+          </div>
+          <div className="overflow-x-auto max-h-[600px]">
+            <table className="w-full text-sm text-right">
+              <thead className="bg-zinc-950/50 text-zinc-400 sticky top-0 backdrop-blur-md">
+                <tr>
+                  <th className="p-4 w-48">زمان</th>
+                  <th className="p-4 w-40">کاربر / پرسنل</th>
+                  <th className="p-4 w-32">بخش</th>
+                  <th className="p-4">شرح فعالیت</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {logs.map(log => (
+                  <tr key={log.id} className="hover:bg-white/[0.02]">
+                    <td className="p-4 text-zinc-400 font-mono text-xs" dir="ltr">{new Date(log.createdAt).toLocaleString('fa-IR')}</td>
+                    <td className="p-4 font-bold text-blue-300">{log.staff.fullName}</td>
+                    <td className="p-4"><span className="bg-white/5 px-2 py-1 rounded border border-white/10 text-[10px] text-zinc-300">{log.actionType}</span></td>
+                    <td className="p-4 text-zinc-300">{log.description}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ADD STAFF MODAL */}
+      {isAddOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-[32px] bg-zinc-950 border border-white/10 p-8 shadow-2xl">
+            <h2 className="text-xl font-bold text-white mb-6">افزودن کارمند جدید</h2>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-2">نام و نام خانوادگی *</label>
+                <input value={formData.fullName} onChange={e => setFormData({...formData, fullName: e.target.value})} className="w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-3 text-white outline-none focus:border-blue-500/50" />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-2">شماره تماس</label>
+                  <input value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} className="w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-3 text-white outline-none font-mono text-left" dir="ltr" />
+                </div>
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-2">کد ملی</label>
+                  <input value={formData.nationalId} onChange={e => setFormData({...formData, nationalId: e.target.value})} className="w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-3 text-white outline-none font-mono text-left" dir="ltr" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-2">آدرس</label>
+                <textarea rows={2} value={formData.address} onChange={e => setFormData({...formData, address: e.target.value})} className="w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-3 text-white outline-none resize-none" />
+              </div>
+            </div>
+            <div className="flex gap-3 mt-8">
+              <button onClick={() => setIsAddOpen(false)} className="flex-1 py-3 rounded-2xl bg-white/5 text-zinc-300">انصراف</button>
+              <button onClick={handleAddStaff} disabled={loading} className="flex-1 py-3 rounded-2xl bg-blue-600 text-white font-bold">ذخیره کارمند</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* START SHIFT MODAL */}
+      {isStartOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-[32px] bg-zinc-950 border border-emerald-500/20 p-8 shadow-2xl">
+            <div className="text-center mb-6">
+              <div className="w-16 h-16 bg-emerald-500/10 text-emerald-400 rounded-full flex items-center justify-center mx-auto mb-4 border border-emerald-500/20"><IoPlayOutline size={30} /></div>
+              <h2 className="text-xl font-bold text-white">شروع کار (باز کردن صندوق)</h2>
+              <p className="text-xs text-zinc-400 mt-2">با انتخاب پرسنل، موجودی کیف پول مصوب کارمند تخصیص می‌یابد.</p>
+            </div>
+            
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-2">انتخاب صندوقدار (پرسنل) *</label>
+                <select value={shiftData.staffId} onChange={e => setShiftData({ staffId: e.target.value })} className="w-full bg-black/50 border border-white/10 rounded-2xl px-4 py-3.5 text-white outline-none cursor-pointer appearance-none">
+                  <option value="" className="bg-zinc-900">انتخاب کنید...</option>
+                  {staffList.map(s => <option key={s.id} value={s.id} className="bg-zinc-900">{s.fullName}</option>)}
+                </select>
+              </div>
+
+              {/* نمایش هوشمند موجودی کیف پول مصوب برای کارمند انتخاب شده */}
+              {shiftData.staffId && (
+                <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-2xl p-4 text-center">
+                  <div className="text-xs text-zinc-400 mb-1">اعتبار زنده و قابل تخصیص کیف پول:</div>
+                  <div className="text-2xl font-black text-emerald-400 font-mono">
+                    {selectedStaffWallet.toLocaleString("fa-IR")} تومان
+                  </div>
+                </div>
+              )}
+            </div>
+            
+            <div className="flex gap-3 mt-8">
+              <button onClick={() => setIsStartOpen(false)} className="flex-1 py-3.5 rounded-2xl bg-white/5 text-zinc-300">انصراف</button>
+              <button onClick={handleStartShift} disabled={loading || !shiftData.staffId} className="flex-1 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-lg shadow-emerald-900/50 transition-all">تایید و شروع شیفت</button>
             </div>
           </div>
         </div>

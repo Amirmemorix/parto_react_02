@@ -1,6 +1,7 @@
 // src/pages/Sales.jsx
 
 import { useEffect, useState } from "react"
+import { useOutletContext } from "react-router-dom"
 import Swal from "sweetalert2"
 import {
   IoSearchOutline,
@@ -21,6 +22,9 @@ import {
 } from "react-icons/io5"
 
 export default function Sales() {
+  // 👈 دریافت لاگ‌گیری و اطلاعات شیفت فعال (صندوقدار) از Layout
+  const { logAction, activeShift } = useOutletContext() || {} 
+  
   const [products, setProducts] = useState([])
   const [inventory, setInventory] = useState([])
   const [customers, setCustomers] = useState([])
@@ -96,7 +100,6 @@ export default function Sales() {
     setCustomizeModal(true)
   }
 
-  // محاسبه قیمت با تخفیف مشتری
   function calculateDiscountedPrice(originalPrice) {
     if (!selectedCustomer) return originalPrice
     const discountPercent = selectedCustomer.discount || 0
@@ -114,12 +117,8 @@ export default function Sales() {
 
     if (currentStock <= 0) {
       Swal.fire({
-        icon: "warning",
-        title: "موجودی کافی نیست",
-        text: `موجودی ${inventoryItem.name} به اتمام رسیده است`,
-        background: "#1a1a1a",
-        color: "#fff",
-        confirmButtonColor: "#3b82f6"
+        icon: "warning", title: "موجودی کافی نیست", text: `موجودی ${inventoryItem.name} به اتمام رسیده است`,
+        background: "#1a1a1a", color: "#fff", confirmButtonColor: "#3b82f6"
       })
       return
     }
@@ -146,38 +145,19 @@ export default function Sales() {
             </div>
           </div>
         `,
-        showCancelButton: true,
-        confirmButtonText: "افزودن به سبد",
-        cancelButtonText: "انصراف",
-        confirmButtonColor: "#10b981",
-        cancelButtonColor: "#6b7280",
-        background: "#1a1a1a",
-        color: "#fff",
+        showCancelButton: true, confirmButtonText: "افزودن به سبد", cancelButtonText: "انصراف",
+        confirmButtonColor: "#10b981", cancelButtonColor: "#6b7280", background: "#1a1a1a", color: "#fff",
         preConfirm: () => {
           const priceVal = Number(document.getElementById('priceInput').value)
           const qtyVal = Number(document.getElementById('quantityInput').value)
-          if (!priceVal || priceVal <= 0) {
-            Swal.showValidationMessage('قیمت معتبر وارد کنید')
-            return false
-          }
-          if (!qtyVal || qtyVal <= 0) {
-            Swal.showValidationMessage('مقدار معتبر وارد کنید')
-            return false
-          }
-          if (qtyVal > currentStock) {
-            Swal.showValidationMessage(`موجودی کافی نیست. حداکثر ${currentStock} ${isKg ? "گرم" : "عدد"} موجود است`)
-            return false
-          }
+          if (!priceVal || priceVal <= 0) return Swal.showValidationMessage('قیمت معتبر وارد کنید')
+          if (!qtyVal || qtyVal <= 0) return Swal.showValidationMessage('مقدار معتبر وارد کنید')
+          if (qtyVal > currentStock) return Swal.showValidationMessage(`موجودی کافی نیست. حداکثر ${currentStock} ${isKg ? "گرم" : "عدد"} موجود است`)
           return { price: priceVal, quantity: qtyVal }
         }
       }).then((result) => {
         if (result.isConfirmed && result.value) {
-          let totalPrice
-          if (isKg) {
-            totalPrice = Math.round(result.value.quantity * result.value.price / 1000)
-          } else {
-            totalPrice = result.value.price * result.value.quantity
-          }
+          let totalPrice = isKg ? Math.round(result.value.quantity * result.value.price / 1000) : result.value.price * result.value.quantity
           addToCartWithQuantity(inventoryItem, result.value.quantity, totalPrice)
         }
       })
@@ -214,90 +194,48 @@ export default function Sales() {
           </div>
         </div>
       `,
-      showCancelButton: true,
-      confirmButtonText: "افزودن به سبد 🛒",
-      cancelButtonText: "انصراف",
-      confirmButtonColor: "#10b981",
-      cancelButtonColor: "#6b7280",
-      background: "#1a1a1a",
-      color: "#fff",
+      showCancelButton: true, confirmButtonText: "افزودن به سبد 🛒", cancelButtonText: "انصراف",
+      confirmButtonColor: "#10b981", cancelButtonColor: "#6b7280", background: "#1a1a1a", color: "#fff",
       didOpen: () => {
         const slider = document.getElementById('quantitySlider')
         const input = document.getElementById('quantityInput')
         const totalPriceSpan = document.getElementById('totalPrice')
-
         const updateValue = (val) => {
           const value = Number(val)
           if (slider) slider.value = value
           if (input) input.value = value
-
-          if (isKg) {
-            const total = Math.round(value * price / 1000)
-            if (totalPriceSpan) totalPriceSpan.innerHTML = `${total.toLocaleString()} تومان`
-          } else {
-            const total = value * price
-            if (totalPriceSpan) totalPriceSpan.innerHTML = `${total.toLocaleString()} تومان`
-          }
+          const total = isKg ? Math.round(value * price / 1000) : value * price
+          if (totalPriceSpan) totalPriceSpan.innerHTML = `${total.toLocaleString()} تومان`
         }
-
-        if (slider) {
-          slider.addEventListener('input', (e) => updateValue(e.target.value))
-        }
-        if (input) {
-          input.addEventListener('input', (e) => updateValue(e.target.value))
-        }
+        if (slider) slider.addEventListener('input', (e) => updateValue(e.target.value))
+        if (input) input.addEventListener('input', (e) => updateValue(e.target.value))
       },
       preConfirm: () => {
         const quantity = Number(document.getElementById('quantityInput')?.value)
-        if (!quantity || quantity <= 0) {
-          Swal.showValidationMessage('مقدار معتبر وارد کنید')
-          return false
-        }
-        if (quantity > currentStock) {
-          Swal.showValidationMessage(`موجودی کافی نیست. حداکثر ${currentStock} ${isKg ? "گرم" : "عدد"} موجود است`)
-          return false
-        }
+        if (!quantity || quantity <= 0) return Swal.showValidationMessage('مقدار معتبر وارد کنید')
+        if (quantity > currentStock) return Swal.showValidationMessage(`موجودی کافی نیست. حداکثر ${currentStock} موجود است`)
         return quantity
       }
     }).then((result) => {
       if (result.isConfirmed && result.value) {
         const quantity = result.value
-        let totalPrice
-        if (isKg) {
-          totalPrice = Math.round(quantity * price / 1000)
-        } else {
-          totalPrice = quantity * price
-        }
+        let totalPrice = isKg ? Math.round(quantity * price / 1000) : quantity * price
         addToCartWithQuantity(inventoryItem, quantity, totalPrice)
       }
     })
   }
 
   function addToCartWithQuantity(inventoryItem, quantity, price) {
-    const unitPrice = inventoryItem.unit === "KG"
-      ? (price / quantity) * 1000
-      : price
-
+    const unitPrice = inventoryItem.unit === "KG" ? (price / quantity) * 1000 : price
     const cartItem = {
-      id: `inv_${inventoryItem.id}`,
-      name: inventoryItem.name,
-      price: price,
-      originalPrice: price,
-      quantity: quantity,
-      isInventoryItem: true,
-      inventoryItemId: inventoryItem.id,
-      unit: inventoryItem.unit,
-      unitPrice: unitPrice
+      id: `inv_${inventoryItem.id}`, name: inventoryItem.name, price: price, originalPrice: price,
+      quantity: quantity, isInventoryItem: true, inventoryItemId: inventoryItem.id, unit: inventoryItem.unit, unitPrice: unitPrice
     }
-
-    const existingIndex = cart.findIndex(item =>
-      item.isInventoryItem && item.inventoryItemId === inventoryItem.id
-    )
+    const existingIndex = cart.findIndex(item => item.isInventoryItem && item.inventoryItemId === inventoryItem.id)
 
     if (existingIndex !== -1) {
       const existing = cart[existingIndex]
       let newQuantity, newPrice
-
       if (inventoryItem.unit === "KG") {
         newQuantity = existing.quantity + quantity
         newPrice = Math.round((newQuantity * existing.unitPrice) / 1000)
@@ -305,7 +243,6 @@ export default function Sales() {
         newQuantity = existing.quantity + quantity
         newPrice = existing.price + price
       }
-
       const newCart = [...cart]
       newCart[existingIndex] = { ...existing, quantity: newQuantity, price: newPrice }
       setCart(newCart)
@@ -316,39 +253,24 @@ export default function Sales() {
 
   function addToCartWithOptions() {
     if (!selectedProduct) return
-
     let finalPrice = selectedProduct.price
     const removedItems = []
-
     selectedProduct.recipes?.forEach(recipe => {
       if (recipe.isOptional && selectedOptions[recipe.inventoryItemId] === false) {
         const itemPrice = recipe.inventoryItem?.sellingPrice || 0
         const requiredAmount = Number(recipe.requiredAmount) || 0
-        const itemTotalPrice = requiredAmount * itemPrice
-        finalPrice -= itemTotalPrice
+        finalPrice -= (requiredAmount * itemPrice)
         removedItems.push(recipe.inventoryItem?.name)
       }
     })
-
     finalPrice = Math.max(0, finalPrice)
     finalPrice = calculateDiscountedPrice(finalPrice)
 
     const cartItem = {
-      id: selectedProduct.id,
-      name: selectedProduct.name,
-      price: finalPrice,
-      originalPrice: selectedProduct.price,
-      quantity: 1,
-      recipes: selectedProduct.recipes,
-      selectedOptions: { ...selectedOptions },
-      removedItems: removedItems,
-      isInventoryItem: false
+      id: selectedProduct.id, name: selectedProduct.name, price: finalPrice, originalPrice: selectedProduct.price,
+      quantity: 1, recipes: selectedProduct.recipes, selectedOptions: { ...selectedOptions }, removedItems: removedItems, isInventoryItem: false
     }
-
-    const existingIndex = cart.findIndex(item =>
-      !item.isInventoryItem && item.id === selectedProduct.id &&
-      JSON.stringify(item.selectedOptions) === JSON.stringify(selectedOptions)
-    )
+    const existingIndex = cart.findIndex(item => !item.isInventoryItem && item.id === selectedProduct.id && JSON.stringify(item.selectedOptions) === JSON.stringify(selectedOptions))
 
     if (existingIndex !== -1) {
       const newCart = [...cart]
@@ -357,52 +279,39 @@ export default function Sales() {
     } else {
       setCart([...cart, cartItem])
     }
-
     setCustomizeModal(false)
     setSelectedProduct(null)
   }
 
   function updateQuantity(id, delta, options, isInventoryItem, inventoryItemId) {
     const itemIndex = cart.findIndex(item => {
-      if (isInventoryItem) {
-        return item.isInventoryItem && item.inventoryItemId === inventoryItemId
-      } else {
-        return !item.isInventoryItem && item.id === id &&
-          JSON.stringify(item.selectedOptions) === JSON.stringify(options)
-      }
+      if (isInventoryItem) return item.isInventoryItem && item.inventoryItemId === inventoryItemId
+      else return !item.isInventoryItem && item.id === id && JSON.stringify(item.selectedOptions) === JSON.stringify(options)
     })
-
     if (itemIndex === -1) return
-
     const item = cart[itemIndex]
 
     if (item.isInventoryItem && item.unit === "KG") {
       const deltaGrams = delta * 100
       let newQuantity = item.quantity + deltaGrams
-
-      if (newQuantity <= 0) {
-        removeFromCart(id, options, isInventoryItem, inventoryItemId)
-      } else {
-        const newPrice = Math.round((newQuantity * item.unitPrice) / 1000)
+      if (newQuantity <= 0) removeFromCart(id, options, isInventoryItem, inventoryItemId)
+      else {
         const newCart = [...cart]
-        newCart[itemIndex] = { ...item, quantity: newQuantity, price: newPrice }
+        newCart[itemIndex] = { ...item, quantity: newQuantity, price: Math.round((newQuantity * item.unitPrice) / 1000) }
         setCart(newCart)
       }
     } else if (item.isInventoryItem && item.unit === "COUNT") {
       const newQuantity = item.quantity + delta
-      if (newQuantity <= 0) {
-        removeFromCart(id, options, isInventoryItem, inventoryItemId)
-      } else {
-        const newPrice = newQuantity * item.unitPrice
+      if (newQuantity <= 0) removeFromCart(id, options, isInventoryItem, inventoryItemId)
+      else {
         const newCart = [...cart]
-        newCart[itemIndex] = { ...item, quantity: newQuantity, price: newPrice }
+        newCart[itemIndex] = { ...item, quantity: newQuantity, price: newQuantity * item.unitPrice }
         setCart(newCart)
       }
     } else {
       const newQuantity = item.quantity + delta
-      if (newQuantity <= 0) {
-        removeFromCart(id, options, isInventoryItem, inventoryItemId)
-      } else {
+      if (newQuantity <= 0) removeFromCart(id, options, isInventoryItem, inventoryItemId)
+      else {
         const newCart = [...cart]
         newCart[itemIndex] = { ...item, quantity: newQuantity }
         setCart(newCart)
@@ -412,74 +321,46 @@ export default function Sales() {
 
   function removeFromCart(id, options, isInventoryItem, inventoryItemId) {
     setCart(cart.filter(item => {
-      if (isInventoryItem) {
-        return !(item.isInventoryItem && item.inventoryItemId === inventoryItemId)
-      } else {
-        return !(!item.isInventoryItem && item.id === id &&
-          JSON.stringify(item.selectedOptions) === JSON.stringify(options))
-      }
+      if (isInventoryItem) return !(item.isInventoryItem && item.inventoryItemId === inventoryItemId)
+      else return !(!item.isInventoryItem && item.id === id && JSON.stringify(item.selectedOptions) === JSON.stringify(options))
     }))
   }
 
   function clearCart() {
     Swal.fire({
-      title: "پاک کردن سبد خرید؟",
-      text: "تمامی آیتم‌ها حذف خواهند شد",
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonText: "بله",
-      cancelButtonText: "خیر",
-      confirmButtonColor: "#ef4444",
-      cancelButtonColor: "#3b82f6",
-      background: "#1a1a1a",
-      color: "#fff"
-    }).then((result) => {
+      title: "پاک کردن سبد خرید؟", text: "تمامی آیتم‌ها حذف خواهند شد", icon: "warning",
+      showCancelButton: true, confirmButtonText: "بله", cancelButtonText: "خیر",
+      confirmButtonColor: "#ef4444", cancelButtonColor: "#3b82f6", background: "#1a1a1a", color: "#fff"
+    }).then(async (result) => {
       if (result.isConfirmed) {
         setCart([])
+        if (logAction) await logAction("فروش", "پاک کردن کامل سبد خرید (لغو سفارش)") 
       }
     })
   }
 
-  // ============== روش‌های پرداخت ==============
-
   function showPaymentModalFunc() {
     if (cart.length === 0) {
-      Swal.fire({
-        icon: "error",
-        title: "سبد خرید خالی است",
-        background: "#1a1a1a",
-        color: "#fff",
-        confirmButtonColor: "#3b82f6"
-      })
+      Swal.fire({ icon: "error", title: "سبد خرید خالی است", background: "#1a1a1a", color: "#fff", confirmButtonColor: "#3b82f6" })
       return
     }
     setShowPaymentModal(true)
   }
-
-  // ============== انتخاب مشتری ==============
 
   function openCustomerSelectModal() {
     setCustomerSearchTerm("")
     setShowCustomerSelectModal(true)
   }
 
-  const filteredCustomers = customers.filter(c =>
-    c.fullName.includes(customerSearchTerm) ||
-    c.phone.includes(customerSearchTerm)
-  )
+  const filteredCustomers = customers.filter(c => c.fullName.includes(customerSearchTerm) || c.phone.includes(customerSearchTerm))
 
   // ============== نسیه (Debt) ==============
-
   async function loadDebtsList() {
     setDebtsLoading(true)
     try {
       const res = await window.api.debtsList()
       setDebtsList(res || [])
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setDebtsLoading(false)
-    }
+    } catch (err) { console.error(err) } finally { setDebtsLoading(false) }
   }
 
   function openDebtsListModal() {
@@ -489,80 +370,58 @@ export default function Sales() {
 
   function getStatusBadge(status) {
     switch (status) {
-      case "active":
-        return <span className="px-2 py-1 rounded-full text-xs bg-red-500/20 text-red-400">پرداخت نشده</span>
-      case "partially_paid":
-        return <span className="px-2 py-1 rounded-full text-xs bg-orange-500/20 text-orange-400">تسویه جزئی</span>
-      case "paid":
-        return <span className="px-2 py-1 rounded-full text-xs bg-emerald-500/20 text-emerald-400">تسویه شده</span>
-      default:
-        return <span className="px-2 py-1 rounded-full text-xs bg-zinc-500/20 text-zinc-400">نامشخص</span>
+      case "active": return <span className="px-2 py-1 rounded-full text-xs bg-red-500/20 text-red-400">پرداخت نشده</span>
+      case "partially_paid": return <span className="px-2 py-1 rounded-full text-xs bg-orange-500/20 text-orange-400">تسویه جزئی</span>
+      case "paid": return <span className="px-2 py-1 rounded-full text-xs bg-emerald-500/20 text-emerald-400">تسویه شده</span>
+      default: return <span className="px-2 py-1 rounded-full text-xs bg-zinc-500/20 text-zinc-400">نامشخص</span>
     }
   }
 
   async function deleteDebt(debt) {
     const result = await Swal.fire({
-      title: "حذف نسیه",
-      text: `آیا از حذف نسیه ${debt.customerName} مطمئن هستید؟`,
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonText: "بله، حذف کن",
-      cancelButtonText: "انصراف",
-      confirmButtonColor: "#ef4444",
-      cancelButtonColor: "#6b7280",
-      background: "#1a1a1a",
-      color: "#fff"
+      title: "حذف نسیه", text: `آیا از حذف نسیه ${debt.customerName} مطمئن هستید؟`, icon: "warning",
+      showCancelButton: true, confirmButtonText: "بله، حذف کن", cancelButtonText: "انصراف",
+      confirmButtonColor: "#ef4444", cancelButtonColor: "#6b7280", background: "#1a1a1a", color: "#fff"
     })
-
     if (result.isConfirmed) {
       await window.api.debtsDelete(debt.id)
+      if (logAction) await logAction("فروش", `حذف کامل رکورد نسیه برای مشتری: ${debt.customerName}`)
       loadDebtsList()
-      Swal.fire({
-        icon: "success",
-        title: "حذف شد",
-        timer: 1500,
-        background: "#1a1a1a",
-        color: "#fff"
-      })
+      Swal.fire({ icon: "success", title: "حذف شد", timer: 1500, background: "#1a1a1a", color: "#fff" })
     }
   }
 
   // ============== پردازش نهایی فروش ==============
-
   async function processSale(method, debtInfo = null) {
     setLoading(true)
     try {
+      const totalAmount = subtotal
+
+      // 👈 بررسی و کسر از کیف پول پرسنل در دیتابیس (اگر متد staff_wallet بود)
+      if (method === "staff_wallet") {
+        if (!activeShift) throw new Error("هیچ شیفتی فعال نیست")
+        const walletRes = await window.api.staffUseWallet(activeShift.staffId, totalAmount)
+        if (!walletRes.ok) throw new Error(walletRes.error || "خطا در کسر از کیف پول")
+        
+        // درخواست آپدیت هدر برای نشان دادن موجودی جدید
+        window.dispatchEvent(new Event('shiftUpdate')) 
+      }
+
       const freshInventory = await window.api.inventoryList()
       const currentInventory = freshInventory.ok ? freshInventory.data : []
-
       const requiredMaterials = {}
 
       for (const item of cart) {
         if (item.isInventoryItem) {
           const invId = item.inventoryItemId
-          let requiredAmount = item.quantity
-
-          const inventoryItem = currentInventory.find(i => i.id === invId)
-          if (inventoryItem?.unit === "KG") {
-            requiredAmount = item.quantity
-          }
-
-          if (!requiredMaterials[invId]) {
-            requiredMaterials[invId] = 0
-          }
-          requiredMaterials[invId] += requiredAmount
+          if (!requiredMaterials[invId]) requiredMaterials[invId] = 0
+          requiredMaterials[invId] += item.quantity
         } else {
           for (const recipe of item.recipes) {
-            if (recipe.isOptional && item.selectedOptions[recipe.inventoryItemId] === false) {
-              continue
-            }
-
+            if (recipe.isOptional && item.selectedOptions[recipe.inventoryItemId] === false) continue
             const requiredAmount = Number(recipe.requiredAmount) * item.quantity
             const invId = recipe.inventoryItemId
-
-            if (!requiredMaterials[invId]) {
-              requiredMaterials[invId] = 0
-            }
+            if (!requiredMaterials[invId]) requiredMaterials[invId] = 0
             requiredMaterials[invId] += requiredAmount
           }
         }
@@ -570,114 +429,66 @@ export default function Sales() {
 
       for (const [invId, required] of Object.entries(requiredMaterials)) {
         const inventoryItem = currentInventory.find(i => i.id === Number(invId))
-
-        if (!inventoryItem) {
-          throw new Error(`ماده اولیه با شناسه ${invId} یافت نشد`)
-        }
-
-        let available = 0
-        if (inventoryItem.unit === "COUNT") {
-          available = Number(inventoryItem.quantityCount || 0)
-        } else {
-          available = Number(inventoryItem.quantityGrams || 0)
-        }
-
+        if (!inventoryItem) throw new Error(`ماده اولیه با شناسه ${invId} یافت نشد`)
+        let available = inventoryItem.unit === "COUNT" ? Number(inventoryItem.quantityCount || 0) : Number(inventoryItem.quantityGrams || 0)
         if (available < required) {
           const unitName = inventoryItem.unit === "COUNT" ? "عدد" : "گرم"
           throw new Error(`موجودی "${inventoryItem.name}" کافی نیست.\nموجودی: ${available} ${unitName}\nنیاز: ${required} ${unitName}`)
         }
       }
 
-      for (const [invId, required] of Object.entries(requiredMaterials)) {
-        const inventoryItem = currentInventory.find(i => i.id === Number(invId))
-
-        if (inventoryItem.unit === "COUNT") {
-          const current = Number(inventoryItem.quantityCount || 0)
-          const newQuantity = current - required
-
-          await window.api.inventoryUpdate({
-            id: Number(invId),
-            name: inventoryItem.name,
-            unit: "COUNT",
-            quantity: newQuantity
-          })
-        } else {
-          const current = Number(inventoryItem.quantityGrams || 0)
-          const newQuantity = current - required
-
-          await window.api.inventoryUpdate({
-            id: Number(invId),
-            name: inventoryItem.name,
-            unit: "KG",
-            quantity: newQuantity / 1000
-          })
-        }
-      }
-
-      const totalAmount = subtotal
-
-      // ثبت فاکتور در دیتابیس
       const saleData = {
         totalAmount: totalAmount,
         paymentMethod: method,
         customerId: selectedCustomer?.id || null,
-        customerName: selectedCustomer?.fullName || null,
+        customerName: method === "staff_wallet" ? activeShift.staff.fullName : (selectedCustomer?.fullName || null),
         items: cart.map(item => ({
-          id: item.id,
-          name: item.name,
-          quantity: item.quantity,
-          price: item.price,
+          id: item.id, name: item.name, quantity: item.quantity, price: item.price,
           total: item.price * (item.unit === "KG" ? 1 : item.quantity),
           type: item.isInventoryItem ? "inventory" : "product",
           removedItems: item.removedItems || []
         }))
       }
 
-      await window.api.createSale(saleData)
+      const createdSaleRes = await window.api.createSale(saleData)
+      if (!createdSaleRes?.success) throw new Error(createdSaleRes?.error || "خطا در ایجاد فاکتور فروش")
+      
+      const invoiceNum = createdSaleRes.sale?.invoiceNumber || "نامشخص"
 
-      // ثبت نسیه در دیتابیس
+      for (const [invId, required] of Object.entries(requiredMaterials)) {
+        const inventoryItem = currentInventory.find(i => i.id === Number(invId))
+        let deductionQty = inventoryItem.unit === "KG" ? required / 1000 : required
+        await window.api.inventoryAddTransaction({
+          inventoryItemId: Number(invId), type: "OUT", quantity: deductionQty, description: `مصرف فروش - فاکتور ${invoiceNum}`
+        })
+      }
+
       if (method === "debt" && debtInfo) {
         await window.api.debtsCreate({
-          customerName: debtInfo.customerName,
-          phone: debtInfo.phone || null,
-          amount: totalAmount,
-          description: debtInfo.description || `خرید از منوی کافه - ${new Date().toLocaleString("fa-IR")}`,
-          items: JSON.stringify(cart.map(item => ({
-            name: item.name,
-            quantity: item.quantity,
-            price: item.price
-          })))
+          customerName: debtInfo.customerName, phone: debtInfo.phone || null, amount: totalAmount,
+          description: debtInfo.description || `فاکتور ${invoiceNum} - ${new Date().toLocaleString("fa-IR")}`,
+          items: JSON.stringify(cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price })))
         })
       }
 
       let methodText = ""
       let methodIcon = ""
-      let extraInfo = ""
-
       switch (method) {
-        case "cash":
-          methodText = "نقدی"
-          methodIcon = "💰"
-          extraInfo = `<div class="text-xs text-emerald-400 mt-2">پرداخت نقدی انجام شد</div>`
-          break
-        case "cart":
-          methodText = "کارت به کارت"
-          methodIcon = "💳"
-          extraInfo = `<div class="text-xs text-emerald-400 mt-2">پرداخت کارت به کارت انجام شد</div>`
-          break
-        case "card":
-          methodText = "کارتخوان"
-          methodIcon = "💳"
-          extraInfo = `<div class="text-xs text-emerald-400 mt-2">پرداخت با کارتخوان انجام شد</div>`
-          break
-        case "debt":
-          methodText = "نسیه"
-          methodIcon = "📝"
-          extraInfo = `<div class="text-xs text-orange-400 mt-2">نسیه برای ${debtInfo?.customerName} ثبت شد</div>`
-          break
-        default:
-          methodText = "نامشخص"
-          methodIcon = "❓"
+        case "cash": methodText = "نقدی"; methodIcon = "💰"; break;
+        case "cart": methodText = "کارت به کارت"; methodIcon = "💳"; break;
+        case "card": methodText = "کارتخوان"; methodIcon = "💳"; break;
+        case "debt": methodText = "نسیه"; methodIcon = "📝"; break;
+        case "staff_wallet": methodText = "کیف پول پرسنل"; methodIcon = "👤"; break; // 👈 نامگذاری روش جدید
+        default: methodText = "نامشخص"; methodIcon = "❓";
+      }
+
+      // 👈 ثبت لاگ فاکتور فروش
+      if (logAction) {
+        if (method === "staff_wallet") {
+          await logAction("فروش", `ثبت فاکتور ${invoiceNum} (خرید شخصی پرسنل: ${activeShift.staff.fullName}) به مبلغ ${totalAmount.toLocaleString()} تومان کسر از کیف پول`)
+        } else {
+          await logAction("فروش", `ثبت فاکتور ${invoiceNum} به مبلغ ${totalAmount.toLocaleString()} تومان (${methodText})`)
+        }
       }
 
       Swal.fire({
@@ -687,14 +498,11 @@ export default function Sales() {
         <div class="text-right" style="direction: rtl">
           <p><strong>مبلغ کل:</strong> ${totalAmount.toLocaleString()} تومان</p>
           <p><strong>روش پرداخت:</strong> ${methodIcon} ${methodText}</p>
-          ${extraInfo}
-          <p><strong>تعداد آیتم:</strong> ${cart.reduce((s, i) => s + i.quantity, 0)}</p>
+          <p><strong>شماره فاکتور:</strong> ${invoiceNum}</p>
+          <p><strong>تعداد آیتم:</strong> ${cart.reduce((s, i) => s + (i.unit === "KG" ? 1 : i.quantity), 0)}</p>
         </div>
       `,
-        background: "#1a1a1a",
-        color: "#fff",
-        confirmButtonText: "باشه",
-        confirmButtonColor: "#10b981"
+        background: "#1a1a1a", color: "#fff", confirmButtonText: "باشه", confirmButtonColor: "#10b981"
       })
 
       setCart([])
@@ -704,14 +512,8 @@ export default function Sales() {
       await loadCustomers()
 
     } catch (err) {
-      Swal.fire({
-        icon: "error",
-        title: "خطا در ثبت فروش",
-        text: err.message,
-        background: "#1a1a1a",
-        color: "#fff",
-        confirmButtonColor: "#ef4444"
-      })
+      if (logAction) await logAction("سیستم", `خطا در ثبت فاکتور: ${err.message}`)
+      Swal.fire({ icon: "error", title: "خطا در ثبت فروش", text: err.message, background: "#1a1a1a", color: "#fff", confirmButtonColor: "#ef4444" })
     } finally {
       setLoading(false)
       setShowPaymentModal(false)
@@ -719,13 +521,9 @@ export default function Sales() {
   }
 
   const subtotal = cart.reduce((sum, item) => {
-    if (item.isInventoryItem && item.unit === "KG") {
-      return sum + item.price
-    } else if (item.isInventoryItem && item.unit === "COUNT") {
-      return sum + item.price
-    } else {
-      return sum + (item.price * item.quantity)
-    }
+    if (item.isInventoryItem && item.unit === "KG") return sum + item.price
+    else if (item.isInventoryItem && item.unit === "COUNT") return sum + item.price
+    else return sum + (item.price * item.quantity)
   }, 0)
 
   const filteredProducts = products.filter(p => p.name.includes(searchTerm))
@@ -764,29 +562,19 @@ export default function Sales() {
         <div className="flex gap-2 mb-4 border-b border-white/10 pb-2 overflow-auto no-scrollbar">
           <button
             onClick={() => setActiveTab("products")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all duration-200 ${activeTab === "products"
-                ? "bg-blue-600 text-white"
-                : "text-zinc-400 hover:text-white hover:bg-white/5"
-              }`}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all duration-200 ${activeTab === "products" ? "bg-blue-600 text-white" : "text-zinc-400 hover:text-white hover:bg-white/5"}`}
           >
             <IoCafeOutline size={18} />
             منوی کافه
-            <span className="text-xs bg-white/20 px-1.5 py-0.5 rounded-full">
-              {products.length}
-            </span>
+            <span className="text-xs bg-white/20 px-1.5 py-0.5 rounded-full">{products.length}</span>
           </button>
           <button
             onClick={() => setActiveTab("inventory")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all duration-200 ${activeTab === "inventory"
-                ? "bg-emerald-600 text-white"
-                : "text-zinc-400 hover:text-white hover:bg-white/5"
-              }`}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all duration-200 ${activeTab === "inventory" ? "bg-emerald-600 text-white" : "text-zinc-400 hover:text-white hover:bg-white/5"}`}
           >
             <IoCubeOutline size={18} />
             فروش از انبار
-            <span className="text-xs bg-white/20 px-1.5 py-0.5 rounded-full">
-              {inventory.length}
-            </span>
+            <span className="text-xs bg-white/20 px-1.5 py-0.5 rounded-full">{inventory.length}</span>
           </button>
           <button
             onClick={openDebtsListModal}
@@ -794,9 +582,7 @@ export default function Sales() {
           >
             <IoPeopleOutline size={18} />
             نسیه‌ها
-            <span className="text-xs bg-orange-500/30 px-1.5 py-0.5 rounded-full">
-              {debtsList.filter(d => d.status !== "paid").length}
-            </span>
+            <span className="text-xs bg-orange-500/30 px-1.5 py-0.5 rounded-full">{debtsList.filter(d => d.status !== "paid").length}</span>
           </button>
         </div>
 
@@ -842,9 +628,7 @@ export default function Sales() {
           {activeTab === "inventory" && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 gap-3">
               {filteredInventory.map((item) => {
-                const currentStock = item.unit === "COUNT"
-                  ? Number(item.quantityCount || 0)
-                  : Number(item.quantityGrams || 0)
+                const currentStock = item.unit === "COUNT" ? Number(item.quantityCount || 0) : Number(item.quantityGrams || 0)
                 const discountedPrice = calculateDiscountedPrice(item.sellingPrice || 0)
 
                 return (
@@ -852,26 +636,18 @@ export default function Sales() {
                     key={item.id}
                     onClick={() => addInventoryToCart(item)}
                     disabled={currentStock <= 0}
-                    className={`rounded-2xl border p-4 text-right transition-all duration-200 ${currentStock > 0
-                        ? "border-white/10 bg-gradient-to-br from-white/5 to-transparent hover:border-emerald-500/50 hover:bg-white/10"
-                        : "border-red-500/20 bg-red-500/5 opacity-50 cursor-not-allowed"
-                      }`}
+                    className={`rounded-2xl border p-4 text-right transition-all duration-200 ${currentStock > 0 ? "border-white/10 bg-gradient-to-br from-white/5 to-transparent hover:border-emerald-500/50 hover:bg-white/10" : "border-red-500/20 bg-red-500/5 opacity-50 cursor-not-allowed"}`}
                   >
                     <div className="mb-3">
-                      <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${currentStock > 0
-                          ? "bg-gradient-to-br from-emerald-500/30 to-teal-500/30"
-                          : "bg-red-500/20"
-                        }`}>
-                        <IoCubeOutline className={`text-xl ${currentStock > 0 ? "text-emerald-400" : "text-red-400"
-                          }`} />
+                      <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${currentStock > 0 ? "bg-gradient-to-br from-emerald-500/30 to-teal-500/30" : "bg-red-500/20"}`}>
+                        <IoCubeOutline className={`text-xl ${currentStock > 0 ? "text-emerald-400" : "text-red-400"}`} />
                       </div>
                     </div>
                     <div className="font-bold text-white text-sm mb-1 line-clamp-2">{item.name}</div>
                     <div className="text-xs text-zinc-400 mb-2">
                       {item.unit === "KG" ? "کیلوگرم" : "تعداد"}
                     </div>
-                    <div className={`text-sm font-bold ${currentStock > 0 ? "text-emerald-400" : "text-red-400"
-                      }`}>
+                    <div className={`text-sm font-bold ${currentStock > 0 ? "text-emerald-400" : "text-red-400"}`}>
                       موجودی: {currentStock.toLocaleString()} {item.unit === "KG" ? "گرم" : "عدد"}
                     </div>
                     <div className="text-xs text-emerald-400 mt-1">
@@ -940,11 +716,7 @@ export default function Sales() {
               <div className="flex justify-between items-start mb-2">
                 <div className="flex-1">
                   <div className="flex items-center gap-2">
-                    {item.isInventoryItem ? (
-                      <IoCubeOutline className="text-emerald-400 text-sm" />
-                    ) : (
-                      <IoCafeOutline className="text-blue-400 text-sm" />
-                    )}
+                    {item.isInventoryItem ? <IoCubeOutline className="text-emerald-400 text-sm" /> : <IoCafeOutline className="text-blue-400 text-sm" />}
                     <h3 className="font-bold text-white text-sm">{item.name}</h3>
                   </div>
                   {item.removedItems?.length > 0 && (
@@ -958,9 +730,7 @@ export default function Sales() {
                   </p>
                   {item.isInventoryItem && (
                     <div className="text-xs text-zinc-500 mt-0.5">
-                      {item.unit === "KG"
-                        ? `${Math.round(item.unitPrice).toLocaleString()} تومان/کیلو`
-                        : `${item.unitPrice.toLocaleString()} تومان/عدد`}
+                      {item.unit === "KG" ? `${Math.round(item.unitPrice).toLocaleString()} تومان/کیلو` : `${item.unitPrice.toLocaleString()} تومان/عدد`}
                     </div>
                   )}
                 </div>
@@ -1094,17 +864,52 @@ export default function Sales() {
       {/* ============== مودال انتخاب روش پرداخت ============== */}
       {showPaymentModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setShowPaymentModal(false)}>
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-zinc-950 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="border-b border-white/10 px-5 py-4">
-              <h2 className="text-lg font-extrabold text-white text-center">
-                انتخاب روش پرداخت
-              </h2>
-              <p className="text-xs text-zinc-400 text-center mt-1">
-                مبلغ قابل پرداخت: {subtotal.toLocaleString()} تومان
-              </p>
+          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-zinc-950 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
+            <div className="border-b border-white/10 px-5 py-4 shrink-0">
+              <div className="flex justify-between items-center">
+                <div>
+                  <h2 className="text-lg font-extrabold text-white">انتخاب روش پرداخت</h2>
+                  <p className="text-xs text-zinc-400 mt-1">مبلغ: {subtotal.toLocaleString()} تومان</p>
+                </div>
+                <button onClick={() => setShowPaymentModal(false)} className="text-zinc-400 hover:text-white p-2">
+                  <IoCloseOutline size={24} />
+                </button>
+              </div>
             </div>
 
-            <div className="p-5 space-y-3">
+            <div className="p-5 space-y-3 overflow-y-auto no-scrollbar">
+              
+              {/* 👈 دکمه کیف پول پرسنل (جدید) */}
+              {activeShift && activeShift.staff && (
+                <button
+                  onClick={async () => {
+                    if (activeShift.staff.walletBalance < subtotal) {
+                      Swal.fire({ icon: "error", title: "موجودی کافی نیست", text: `اعتبار شما: ${activeShift.staff.walletBalance.toLocaleString()} تومان`, background: "#1a1a1a", color: "#fff" })
+                      return
+                    }
+                    const confirm = await Swal.fire({
+                      title: "پرداخت از کیف پول پرسنل",
+                      text: `آیا مایلید مبلغ ${subtotal.toLocaleString()} تومان از اعتبار «${activeShift.staff.fullName}» کسر شود؟`,
+                      icon: "question", showCancelButton: true, confirmButtonText: "بله، کسر شود", cancelButtonText: "خیر", background: "#1a1a1a", color: "#fff"
+                    })
+                    if (confirm.isConfirmed) {
+                      setShowPaymentModal(false)
+                      processSale("staff_wallet")
+                    }
+                  }}
+                  className="w-full flex items-center gap-4 p-4 rounded-xl border border-blue-500/30 bg-gradient-to-r from-blue-500/10 to-indigo-500/10 hover:border-blue-500/50 hover:bg-white/10 transition-all duration-200"
+                >
+                  <div className="w-12 h-12 rounded-full bg-blue-500/20 flex items-center justify-center">
+                    <IoPersonOutline className="w-6 h-6 text-blue-400" />
+                  </div>
+                  <div className="flex-1 text-right">
+                    <div className="font-bold text-white text-lg">کیف پول پرسنل</div>
+                    <div className="text-xs text-zinc-400">کسر از اعتبار: {activeShift.staff.fullName}</div>
+                  </div>
+                  <div className="text-blue-400 text-sm font-mono whitespace-nowrap">{activeShift.staff.walletBalance.toLocaleString()} ت</div>
+                </button>
+              )}
+
               <button
                 onClick={() => {
                   setShowPaymentModal(false)
@@ -1148,17 +953,10 @@ export default function Sales() {
                         </div>
                       </div>
                     `,
-                    showCancelButton: true,
-                    confirmButtonText: "پرداخت انجام شد ✅",
-                    cancelButtonText: "انصراف",
-                    confirmButtonColor: "#10b981",
-                    cancelButtonColor: "#6b7280",
-                    background: "#1a1a1a",
-                    color: "#fff"
+                    showCancelButton: true, confirmButtonText: "پرداخت انجام شد ✅", cancelButtonText: "انصراف",
+                    confirmButtonColor: "#10b981", cancelButtonColor: "#6b7280", background: "#1a1a1a", color: "#fff"
                   }).then((result) => {
-                    if (result.isConfirmed) {
-                      processSale("cart")
-                    }
+                    if (result.isConfirmed) processSale("cart")
                   })
                 }}
                 className="w-full flex items-center gap-4 p-4 rounded-xl border border-white/10 bg-gradient-to-r from-blue-500/10 to-purple-500/10 hover:border-blue-500/50 hover:bg-white/10 transition-all duration-200"
@@ -1188,44 +986,15 @@ export default function Sales() {
                             </svg>
                           </div>
                           <div class="text-sm text-white">در حال اتصال به کارتخوان...</div>
-                          <div class="text-xs text-zinc-400 mt-1">لطفا کارت خود را وارد کنید</div>
-                        </div>
-                        <div class="bg-black/30 rounded-xl p-4">
-                          <div class="flex justify-between">
-                            <span class="text-xs text-zinc-400">مبلغ:</span>
-                            <span class="text-lg font-bold text-emerald-400">${subtotal.toLocaleString()} تومان</span>
-                          </div>
                         </div>
                       </div>
                     `,
-                    showCancelButton: true,
-                    confirmButtonText: "پرداخت موفق ✅",
-                    cancelButtonText: "پرداخت ناموفق ❌",
-                    confirmButtonColor: "#10b981",
-                    cancelButtonColor: "#ef4444",
-                    background: "#1a1a1a",
-                    color: "#fff",
-                    didOpen: () => {
-                      timeoutId = setTimeout(() => {
-                        Swal.clickConfirm()
-                      }, 3000)
-                    },
-                    willClose: () => {
-                      if (timeoutId) clearTimeout(timeoutId)
-                    }
+                    showCancelButton: true, confirmButtonText: "پرداخت موفق ✅", cancelButtonText: "پرداخت ناموفق ❌",
+                    confirmButtonColor: "#10b981", cancelButtonColor: "#ef4444", background: "#1a1a1a", color: "#fff",
+                    didOpen: () => { timeoutId = setTimeout(() => { Swal.clickConfirm() }, 3000) },
+                    willClose: () => { if (timeoutId) clearTimeout(timeoutId) }
                   }).then((result) => {
-                    if (result.isConfirmed) {
-                      processSale("card")
-                    } else {
-                      Swal.fire({
-                        icon: "error",
-                        title: "پرداخت ناموفق",
-                        text: "لطفا مجددا تلاش کنید",
-                        background: "#1a1a1a",
-                        color: "#fff",
-                        confirmButtonColor: "#3b82f6"
-                      })
-                    }
+                    if (result.isConfirmed) processSale("card")
                   })
                 }}
                 className="w-full flex items-center gap-4 p-4 rounded-xl border border-white/10 bg-gradient-to-r from-purple-500/10 to-pink-500/10 hover:border-purple-500/50 hover:bg-white/10 transition-all duration-200"
@@ -1249,47 +1018,21 @@ export default function Sales() {
                     title: "ثبت نسیه",
                     html: `
                       <div class="text-right" style="direction: rtl">
-                        <div class="bg-gradient-to-r from-orange-500/10 to-red-500/10 rounded-xl p-4 mb-4 border border-orange-500/20">
-                          <div class="text-xs text-zinc-400 mb-1">مبلغ کل:</div>
-                          <div class="text-2xl font-bold text-orange-400">${subtotal.toLocaleString()} تومان</div>
-                        </div>
                         <div class="mb-4">
                           <label class="text-sm text-zinc-400">نام مشتری *</label>
                           <input type="text" id="customerName" class="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white text-center mt-2" placeholder="نام و نام خانوادگی">
                         </div>
-                        <div class="mb-4">
-                          <label class="text-sm text-zinc-400">شماره تماس (اختیاری)</label>
-                          <input type="tel" id="phone" class="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white text-center mt-2" placeholder="مثلاً 0912xxx">
-                        </div>
-                        <div class="mb-4">
-                          <label class="text-sm text-zinc-400">توضیحات (اختیاری)</label>
-                          <textarea id="description" class="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white mt-2" rows="2" placeholder="توضیحات اضافی..."></textarea>
-                        </div>
                       </div>
                     `,
-                    showCancelButton: true,
-                    confirmButtonText: "ثبت نسیه 📝",
-                    cancelButtonText: "انصراف",
-                    confirmButtonColor: "#f97316",
-                    cancelButtonColor: "#6b7280",
-                    background: "#1a1a1a",
-                    color: "#fff",
+                    showCancelButton: true, confirmButtonText: "ثبت نسیه 📝", cancelButtonText: "انصراف",
+                    confirmButtonColor: "#f97316", cancelButtonColor: "#6b7280", background: "#1a1a1a", color: "#fff",
                     preConfirm: () => {
                       const customerName = document.getElementById('customerName').value
-                      if (!customerName || customerName.trim() === "") {
-                        Swal.showValidationMessage('لطفاً نام مشتری را وارد کنید')
-                        return false
-                      }
-                      return {
-                        customerName: customerName.trim(),
-                        phone: document.getElementById('phone').value,
-                        description: document.getElementById('description').value
-                      }
+                      if (!customerName) return false
+                      return { customerName: customerName.trim() }
                     }
                   }).then(async (result) => {
-                    if (result.isConfirmed) {
-                      await processSale("debt", result.value)
-                    }
+                    if (result.isConfirmed) await processSale("debt", result.value)
                   })
                 }}
                 className="w-full flex items-center gap-4 p-4 rounded-xl border border-white/10 bg-gradient-to-r from-orange-500/10 to-red-500/10 hover:border-orange-500/50 hover:bg-white/10 transition-all duration-200"
@@ -1302,15 +1045,6 @@ export default function Sales() {
                   <div className="text-xs text-zinc-400">ثبت به عنوان بدهی مشتری</div>
                 </div>
                 <div className="text-orange-400 text-xl">›</div>
-              </button>
-            </div>
-
-            <div className="border-t border-white/10 px-5 py-4">
-              <button
-                onClick={() => setShowPaymentModal(false)}
-                className="w-full rounded-xl py-2.5 text-zinc-300 text-sm hover:bg-white/5 transition-all duration-200"
-              >
-                انصراف
               </button>
             </div>
           </div>
@@ -1440,6 +1174,7 @@ export default function Sales() {
                                   if (result.isConfirmed) {
                                     const updated = await window.api.debtsPartialPay(debt.id, result.value.amount, result.value.method)
                                     if (!updated.error) {
+                                      if (logAction) await logAction("فروش", `تسویه حساب نسیه مشتری ${debt.customerName} به مبلغ ${result.value.amount.toLocaleString()}`) // 👈 ثبت لاگ
                                       Swal.fire({
                                         icon: "success",
                                         title: "تسویه انجام شد",

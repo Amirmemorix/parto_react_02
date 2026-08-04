@@ -1,6 +1,6 @@
 // src/layouts/AdminLayout.jsx
 
-import { Outlet, NavLink, useNavigate } from "react-router-dom"
+import { Outlet, NavLink, useNavigate, useLocation } from "react-router-dom"
 import { useEffect, useMemo, useState } from "react"
 import Swal from "sweetalert2"
 import { useAuth } from "../context/AuthContext"
@@ -22,18 +22,21 @@ import {
   IoConstructOutline,
   IoShareSocialOutline,
   IoLogOutOutline,
-  IoGlobeOutline,
-  IoCloudOfflineOutline
+  IoWalletOutline,
+  IoCashOutline,
+  IoPersonOutline
 } from "react-icons/io5"
 
 const NAV = [
   { to: "/", label: "داشبورد", icon: IoGridOutline },
-  { to: "/sales", label: "فروش", icon: IoCartOutline },
   { to: "/inventory", label: "انبار", icon: IoLibraryOutline },
   { to: "/products", label: "مدیریت محصول", icon: IoBagAddOutline },
+  { to: "/sales", label: "فروش", icon: IoCartOutline },
+  { to: "/incomes", label: "درآمدها", icon: IoCashOutline },
+  { to: "/expenses", label: "هزینه‌ها", icon: IoWalletOutline },
   { to: "/staff", label: "کارکنان", icon: IoPeopleOutline },
-  { to: "/reports", label: "گزارش", icon: IoPieChartOutline },
   { to: "/customers", label: "مشتریان", icon: IoRadioOutline },
+  
   { to: "/menu-builder", label: "ساخت منو", icon: IoConstructOutline, disabled: true },
   { to: "/social", label: "مدیریت شبکه اجتماعی", icon: IoShareSocialOutline, disabled: true },
 ]
@@ -51,12 +54,34 @@ const toast = (icon, title) =>
 
 export default function AdminLayout() {
   const navigate = useNavigate()
+  const location = useLocation() // 👈 ردیاب مسیر (URL) اضافه شد
   const { user, isOnline, logout } = useAuth()
   const [q, setQ] = useState("")
   const [cafeName, setCafeName] = useState(null)
   const [forceUpdate, setForceUpdate] = useState(0)
+  const [pettyCashBalance, setPettyCashBalance] = useState(0)
 
   const isConfigured = Boolean(String(cafeName ?? "").trim())
+
+  const [activeShift, setActiveShift] = useState(null)
+
+  useEffect(() => {
+    async function fetchShift() {
+      try {
+        const res = await window.api.sessionGetActive()
+        setActiveShift(res || null)
+      } catch (e) { }
+    }
+    fetchShift()
+
+    // لیسنر برای زمانی که شیفت باز یا بسته میشه
+    window.addEventListener('shiftUpdate', fetchShift)
+    const interval = setInterval(fetchShift, 10000)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('shiftUpdate', fetchShift)
+    }
+  }, [])
 
   // بررسی تغییرات localStorage برای به‌روزرسانی وضعیت لاگین
   useEffect(() => {
@@ -68,7 +93,7 @@ export default function AdminLayout() {
         window.location.reload()
       }
     }
-    
+
     const interval = setInterval(checkAuth, 1000)
     return () => clearInterval(interval)
   }, [user])
@@ -90,6 +115,47 @@ export default function AdminLayout() {
     }
   }, [])
 
+  // دریافت موجودی تنخواه برای هدر
+  useEffect(() => {
+    async function fetchPettyCash() {
+      try {
+        const res = await window.api.pettyCashList({})
+        if (res?.ok) {
+          setPettyCashBalance(res.data.currentBalance || 0)
+        }
+      } catch (error) {
+        console.error("Error fetching petty cash balance", error)
+      }
+    }
+    fetchPettyCash()
+    const interval = setInterval(fetchPettyCash, 5000) // هر ۵ ثانیه آپدیت شود
+    return () => clearInterval(interval)
+  }, [])
+
+  // ==========================================
+  // موتور ثبت لاگ فعالیت‌ها (چشمِ ناظر) اضافه شد
+  // ==========================================
+  const logAction = async (actionType, description) => {
+    if (activeShift?.staffId) {
+      try {
+        await window.api.logsAdd(activeShift.staffId, actionType, description)
+        // رفرش کردن جدول لاگ‌ها در صفحه کارکنان (اگر باز بود)
+        window.dispatchEvent(new Event('logUpdate'))
+      } catch (e) { console.error("Log failed", e) }
+    }
+  }
+
+  // ثبت لاگِ تغییر صفحه به صورت خودکار
+  useEffect(() => {
+    if (activeShift?.staffId) {
+      const pageInfo = NAV.find(n => n.to === location.pathname)
+      const pageName = pageInfo ? pageInfo.label : location.pathname
+      // ثبت لاگ ورود به صفحه جدید
+      logAction("بازدید صفحه", `ورود به بخش: ${pageName}`)
+    }
+  }, [location.pathname, activeShift?.staffId]) // با هر بار تغییر URL اجرا می‌شود
+  // ==========================================
+
   const nav = useMemo(() => {
     const s = q.trim()
     if (!s) return NAV
@@ -97,7 +163,7 @@ export default function AdminLayout() {
   }, [q])
 
   const brandTitle = isConfigured ? cafeName : "نام مجموعه تنظیم نشده"
-  const badgeText = "v 0.15 "
+  const badgeText = "v 0.15.27 "
 
   async function handleDbConnect() {
     try {
@@ -117,7 +183,6 @@ export default function AdminLayout() {
     navigate("/settings")
   }
 
-  // خروج از حساب کاربری (فقط لاگین خارج شود - رفتن به صفحه لاگین)
   function handleLogoutAccount() {
     Swal.fire({
       title: "خروج از حساب کاربری",
@@ -139,7 +204,6 @@ export default function AdminLayout() {
     })
   }
 
-  // خروج از برنامه (بستن کامل Electron)
   function handleExitApp() {
     Swal.fire({
       title: "خروج",
@@ -168,7 +232,7 @@ export default function AdminLayout() {
       <div className="grid h-screen w-full grid-cols-[290px_1fr]">
         {/* Sidebar */}
         <aside className="h-screen border-l border-white/10 bg-zinc-950 p-4 flex flex-col">
-          {/* Brand - کارت بالایی */}
+          {/* Brand */}
           <div
             className={[
               "rounded-2xl border p-4",
@@ -190,19 +254,9 @@ export default function AdminLayout() {
                 >
                   {brandTitle}
                 </button>
-                <div
-                  className={[
-                    "mt-1 text-xs",
-                    isConfigured ? "text-zinc-400" : "text-yellow-200/90",
-                  ].join(" ")}
-                />
               </div>
-
-              {/* وضعیت آنلاین/آفلاین */}
-              
             </div>
 
-            {/* بخش پایین کارت - اطلاعات کاربر و دکمه ورود/خروج */}
             <div className="mt-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="h-10 w-10 rounded-2xl bg-white/10 grid place-items-center">
@@ -215,7 +269,6 @@ export default function AdminLayout() {
                 </div>
               </div>
 
-              {/* دکمه خروج از حساب / ورود */}
               {user ? (
                 <button
                   onClick={handleLogoutAccount}
@@ -326,7 +379,7 @@ export default function AdminLayout() {
                 <button
                   type="button"
                   className="flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-zinc-200 hover:bg-white/10"
-                  onClick={() => toast("info", "فعلاً UI — بعداً بکاپ واقعی می‌زنیم")}
+                  onClick={() => toast("info", "بک آپ به زودی آماده میشود")}
                 >
                   <IoCloudDownloadOutline size={16} />
                   بکاپ
@@ -356,7 +409,7 @@ export default function AdminLayout() {
 
         {/* Main */}
         <div className="h-screen overflow-auto no-scrollbar">
-          <header className="sticky top-0 z-10 border-b border-white/10 bg-zinc-950/80 p-4 backdrop-blur">
+          <header className="sticky top-0 z-50 border-b border-white/10 bg-zinc-950/80 p-4 backdrop-blur">
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-sm text-zinc-300">پنل مدیریت</div>
@@ -368,6 +421,29 @@ export default function AdminLayout() {
               </div>
 
               <div className="flex items-center gap-3">
+                {/* بج صندوقدار فعال */}
+                {activeShift && (
+                  <div className="flex items-center gap-2 px-4 py-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 text-blue-400 text-sm font-bold">
+                    <IoPersonOutline size={16} />
+                    <span> {activeShift.staff.fullName}</span>
+                    <span className="text-zinc-500">|</span>
+                    <span>کیف پول:</span>
+                    <span className="font-mono">{Number(activeShift.staff.walletBalance).toLocaleString("fa-IR")}</span>
+                  </div>
+                )}
+                {/* بج تنخواه‌گردان */}
+                <button
+                  onClick={() => navigate("/pettycash")}
+                  className={`flex items-center gap-2 px-4 py-1.5 rounded-xl border text-sm font-bold transition-all ${pettyCashBalance > 0
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20"
+                      : "bg-red-500/10 border-red-500/30 text-red-400 hover:bg-red-500/20"
+                    }`}
+                >
+                  <IoWalletOutline size={16} />
+                  <span>موجودی تنخواه:</span>
+                  <span className="font-mono">{Number(pettyCashBalance).toLocaleString("fa-IR")} تومان</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => !isConfigured && navigate("/settings")}
@@ -392,7 +468,8 @@ export default function AdminLayout() {
           </header>
 
           <main className="p-6">
-            <Outlet />
+            {/* 👈 Outlet context اضافه شد برای لاگ‌گیری در صفحات داخلی */}
+            <Outlet context={{ activeShift, logAction }} />
           </main>
         </div>
       </div>

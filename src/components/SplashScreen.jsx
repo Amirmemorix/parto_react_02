@@ -35,7 +35,7 @@ export default function SplashScreen({ onFinish }) {
         {/* لوگو با انیمیشن نرم */}
         <div className="relative w-36 h-36 flex items-center justify-center animate-float">
           <img 
-            src="/logo.png" 
+            src="./icon.ico" 
             alt="Logo" 
             className="w-full h-full object-contain drop-shadow-2xl"
           />
@@ -61,7 +61,7 @@ export default function SplashScreen({ onFinish }) {
 
       {/* نسخه */}
       <div className="absolute bottom-10 left-0 right-0 text-center">
-        <p className="text-[10px] text-zinc-600">نسخه 1.0.0</p>
+        <p className="text-[10px] text-zinc-600">نسخه 0.15.27</p>
       </div>
 
       {/* دایره‌های تزئینی */}

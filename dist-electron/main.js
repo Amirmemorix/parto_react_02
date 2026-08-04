@@ -1,979 +1,916 @@
-import { app, ipcMain, BrowserWindow } from "electron";
-import path from "path";
-import { fileURLToPath } from "url";
-import fs from "fs";
-import { execSync } from "child_process";
-import { randomBytes } from "crypto";
-let prisma = null;
-function ensureDir(p) {
-  if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
+import { app as I, ipcMain as o, BrowserWindow as U } from "electron";
+import A from "path";
+import { fileURLToPath as R } from "url";
+import C from "fs";
+import { PrismaClient as F } from "@prisma/client";
+import { randomBytes as O } from "crypto";
+let _ = null;
+function L(r) {
+  C.existsSync(r) || C.mkdirSync(r, { recursive: !0 });
 }
-function copyIfMissing(src, dest) {
-  if (fs.existsSync(dest)) return;
-  ensureDir(path.dirname(dest));
-  fs.copyFileSync(src, dest);
+function $() {
+  return I.isPackaged ? A.join(process.resourcesPath, "prisma", "template.sqlite") : A.join(process.cwd(), "prisma", "template.sqlite");
 }
-function getTemplateDbPath() {
-  if (app.isPackaged) {
-    return path.join(process.resourcesPath, "prisma", "dev.sqlite");
-  }
-  return path.join(app.getAppPath(), "..", "prisma", "dev.sqlite");
+function x() {
+  return A.join(
+    I.getPath("userData"),
+    "db",
+    "rel.sqlite"
+  );
 }
-function getDbPath() {
-  const userData = app.getPath("userData");
-  return path.join(userData, "db", "cafeolga.sqlite");
+function H() {
+  const r = x();
+  if (C.existsSync(r))
+    return r;
+  L(A.dirname(r));
+  const e = $();
+  if (!C.existsSync(e))
+    throw new Error(
+      `Template database not found:
+${e}`
+    );
+  return C.copyFileSync(e, r), console.log("Database created from template:"), console.log(r), r;
 }
-async function getPrisma() {
-  if (prisma) return prisma;
-  const dbPath = getDbPath();
-  ensureDir(path.dirname(dbPath));
-  const isNewDb = !fs.existsSync(dbPath);
-  const templatePath = getTemplateDbPath();
-  if (isNewDb && fs.existsSync(templatePath)) {
-    copyIfMissing(templatePath, dbPath);
-  }
-  process.env.DATABASE_URL = `file:${dbPath}`;
-  const { PrismaClient } = await import("@prisma/client");
-  prisma = new PrismaClient();
-  try {
-    await prisma.product.count();
-  } catch (err) {
-    console.log("Running prisma migrate deploy...");
-    try {
-      execSync("npx prisma migrate deploy", {
-        stdio: "inherit"
-      });
-    } catch (e) {
-      console.error("Migration failed:", e);
+async function c() {
+  if (_)
+    return _;
+  const r = H();
+  return _ = new F({
+    datasources: {
+      db: {
+        url: `file:${r}`
+      }
     }
-  }
-  return prisma;
+  }), _;
 }
 console.log("[main] start", (/* @__PURE__ */ new Date()).toISOString(), "pid=", process.pid);
-process.on("uncaughtException", (err) => {
-  console.error("[main] uncaughtException:", err);
+console.log("DATABASE_URL =", process.env.DATABASE_URL);
+console.log("DB Path =", x());
+process.on("uncaughtException", (r) => {
+  console.error("[main] uncaughtException:", r);
 });
-process.on("unhandledRejection", (reason) => {
-  console.error("[main] unhandledRejection:", reason);
+process.on("unhandledRejection", (r) => {
+  console.error("[main] unhandledRejection:", r);
 });
-const gotLock = app.requestSingleInstanceLock();
-console.log("[main] gotLock=", gotLock);
-if (!gotLock) {
-  console.log("[main] quitting because second instance");
-  app.quit();
-}
-const __filename$1 = fileURLToPath(import.meta.url);
-const __dirname$1 = path.dirname(__filename$1);
-let mainWindow = null;
-function createWindow() {
-  console.log("[main] createWindow called. isPackaged=", app.isPackaged);
-  mainWindow = new BrowserWindow({
+const G = I.requestSingleInstanceLock();
+console.log("[main] gotLock=", G);
+G || (console.log("[main] quitting because second instance"), I.quit());
+const W = R(import.meta.url), T = A.dirname(W);
+let v = null;
+function j() {
+  console.log("[main] createWindow called. isPackaged=", I.isPackaged), v = new U({
+    icon: A.join(T, "../public/icon.ico"),
     width: 2560,
     height: 1440,
-    fullscreen: false,
+    fullscreen: !0,
     webPreferences: {
-      preload: path.join(process.cwd(), "electron/preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false
+      // تغییر مسیر برای هماهنگی با Vite در نسخه بیلد شده
+      preload: A.join(T, "../electron/preload.js"),
+      contextIsolation: !0,
+      nodeIntegration: !1
     }
+  }), v.on("closed", () => {
+    console.log("[main] window closed"), v = null;
   });
-  mainWindow.on("closed", () => {
-    console.log("[main] window closed");
-    mainWindow = null;
-  });
-  const devUrl = process.env.VITE_DEV_SERVER_URL || "http://localhost:5173";
-  console.log("[main] devUrl=", devUrl);
-  if (!app.isPackaged) {
-    mainWindow.loadURL(devUrl);
-  } else {
-    mainWindow.loadFile(path.join(__dirname$1, "../dist/index.html"));
-  }
-  mainWindow.webContents.on("did-finish-load", () => {
+  const r = process.env.VITE_DEV_SERVER_URL || "http://localhost:5173";
+  console.log("[main] devUrl=", r), I.isPackaged ? v.loadFile(A.join(T, "../dist/index.html")) : v.loadURL(r), v.webContents.on("did-finish-load", () => {
     console.log("[main] did-finish-load");
   });
 }
-app.on("second-instance", () => {
-  console.log("[main] second-instance event");
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+I.on("second-instance", () => {
+  console.log("[main] second-instance event"), v && (v.isMinimized() && v.restore(), v.focus());
+});
+o.on("app:close", () => {
+  I.quit();
+});
+o.handle("db:info", async () => {
+  const e = await (await c()).product.count();
+  return { ok: !0, dbPath: x(), productCount: e };
+});
+o.handle("products:list", async () => (await c()).product.findMany({ orderBy: { id: "desc" } }));
+o.handle("products:create", async (r, e) => (await c()).product.create({
+  data: {
+    name: String(e?.name ?? "").trim(),
+    sku: e?.sku ? String(e.sku).trim() : null,
+    price: Number(e?.price ?? 0)
   }
-});
-ipcMain.on("app:close", () => {
-  app.quit();
-});
-ipcMain.handle("db:info", async () => {
-  const prisma2 = await getPrisma();
-  const productCount = await prisma2.product.count();
-  return { ok: true, dbPath: getDbPath(), productCount };
-});
-ipcMain.handle("products:list", async () => {
-  const prisma2 = await getPrisma();
-  return prisma2.product.findMany({ orderBy: { id: "desc" } });
-});
-ipcMain.handle("products:create", async (_e, data) => {
-  const prisma2 = await getPrisma();
-  return prisma2.product.create({
-    data: {
-      name: String(data?.name ?? "").trim(),
-      sku: data?.sku ? String(data.sku).trim() : null,
-      price: Number(data?.price ?? 0)
-    }
-  });
-});
-ipcMain.handle("products:delete", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  return prisma2.product.delete({ where: { id: Number(id) } });
-});
-ipcMain.handle("products:getById", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  return prisma2.product.findUnique({ where: { id: Number(id) } });
-});
-ipcMain.handle("products:update", async (_e, id, data) => {
-  const prisma2 = await getPrisma();
-  return prisma2.product.update({
-    where: { id: Number(id) },
-    data: {
-      name: String(data?.name ?? "").trim(),
-      sku: data?.sku ? String(data.sku).trim() : null,
-      price: Number(data?.price ?? 0)
-    }
-  });
-});
-function ok(data) {
-  return { ok: true, data };
+}));
+o.handle("products:delete", async (r, e) => (await c()).product.delete({ where: { id: Number(e) } }));
+o.handle("products:getById", async (r, e) => (await c()).product.findUnique({ where: { id: Number(e) } }));
+o.handle("products:update", async (r, e, t) => (await c()).product.update({
+  where: { id: Number(e) },
+  data: {
+    name: String(t?.name ?? "").trim(),
+    sku: t?.sku ? String(t.sku).trim() : null,
+    price: Number(t?.price ?? 0)
+  }
+}));
+function h(r) {
+  return { ok: !0, data: r };
 }
-function fail(err, fallbackMessage = "خطای ناشناخته") {
-  const msg = String(err?.message || err || fallbackMessage);
-  const code = err?.code ? String(err.code) : void 0;
-  return { ok: false, error: msg, code };
+function g(r, e = "خطای ناشناخته") {
+  const t = String(r?.message || r || e), n = r?.code ? String(r.code) : void 0;
+  return { ok: !1, error: t, code: n };
 }
-function bi(v) {
-  if (v === null || v === void 0) return null;
+function k(r) {
+  if (r == null) return null;
   try {
-    return v.toString();
+    return r.toString();
   } catch {
-    return String(v);
+    return String(r);
   }
 }
-ipcMain.handle("inventory:list", async () => {
+o.handle("inventory:list", async () => {
   try {
-    const prisma2 = await getPrisma();
-    const rows = await prisma2.inventoryItem.findMany({ orderBy: { id: "desc" } });
-    const safe = rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      unit: r.unit,
-      quantityCount: bi(r.quantityCount),
-      quantityGrams: bi(r.quantityGrams),
-      sellingPrice: r.sellingPrice || 0,
-      createdAt: r.createdAt
-    }));
-    return ok(safe);
-  } catch (e) {
-    return fail(e, "خطا در خواندن لیست انبار");
-  }
-});
-ipcMain.handle("inventory:create", async (_e, data) => {
-  try {
-    const prisma2 = await getPrisma();
-    const name = String(data?.name ?? "").trim();
-    const unit = data?.unit === "KG" ? "KG" : "COUNT";
-    const qtyNum = Number(data?.quantity ?? 0);
-    const sellingPrice = Number(data?.sellingPrice ?? 0);
-    if (!name) return { ok: false, error: "نام قلم الزامی است" };
-    if (!Number.isFinite(qtyNum) || qtyNum <= 0) return { ok: false, error: "مقدار باید بزرگ‌تر از صفر باشد" };
-    const created = await prisma2.inventoryItem.create({
-      data: {
-        name,
-        unit,
-        quantityCount: unit === "COUNT" ? BigInt(Math.round(qtyNum)) : null,
-        quantityGrams: unit === "KG" ? BigInt(Math.round(qtyNum * 1e3)) : null,
-        sellingPrice
+    const t = (await (await c()).inventoryItem.findMany({
+      orderBy: { id: "desc" },
+      include: {
+        transactions: !0
       }
+    })).map((n) => {
+      let s = BigInt(0), a = BigInt(0);
+      return n.transactions.forEach((u) => {
+        u.type === "IN" ? (u.quantityCount && (s += BigInt(u.quantityCount)), u.quantityGrams && (a += BigInt(u.quantityGrams))) : u.type === "OUT" && (u.quantityCount && (s -= BigInt(u.quantityCount)), u.quantityGrams && (a -= BigInt(u.quantityGrams)));
+      }), {
+        id: n.id,
+        name: n.name,
+        unit: n.unit,
+        quantityCount: k(s),
+        quantityGrams: k(a),
+        sellingPrice: n.sellingPrice || 0,
+        minStock: n.minStock || 0,
+        averageCost: n.averageCost || 0,
+        // ارسال قیمت میانگین خرید دقیق به فرانت‌آند
+        createdAt: n.createdAt
+      };
     });
-    return ok({
-      id: created.id,
-      name: created.name,
-      unit: created.unit,
-      quantityCount: bi(created.quantityCount),
-      quantityGrams: bi(created.quantityGrams),
-      sellingPrice: created.sellingPrice,
-      createdAt: created.createdAt
-    });
-  } catch (e) {
-    return fail(e, "خطا در افزودن قلم");
+    return h(t);
+  } catch (r) {
+    return g(r, "خطا در خواندن لیست انبار");
   }
 });
-ipcMain.handle("inventory:update", async (_e, data) => {
+o.handle("inventory:create", async (r, e) => {
   try {
-    const prisma2 = await getPrisma();
-    const id = Number(data?.id);
-    const name = String(data?.name ?? "").trim();
-    const unit = data?.unit === "KG" ? "KG" : "COUNT";
-    const qtyNum = Number(data?.quantity ?? 0);
-    const hasSellingPrice = data?.sellingPrice !== void 0;
-    const sellingPrice = hasSellingPrice ? Number(data.sellingPrice) : void 0;
-    console.log(`[inventory:update] received:`, { id, name, unit, qtyNum, sellingPrice, hasSellingPrice });
-    if (!Number.isFinite(id)) return { ok: false, error: "شناسه نامعتبر" };
-    if (!name) return { ok: false, error: "نام قلم الزامی است" };
-    if (!Number.isFinite(qtyNum) || qtyNum < 0) return { ok: false, error: "مقدار نمی‌تواند منفی باشد" };
-    const updateData = {
-      name,
-      unit,
-      quantityCount: unit === "COUNT" ? BigInt(Math.round(qtyNum)) : null,
-      quantityGrams: unit === "KG" ? BigInt(Math.round(qtyNum * 1e3)) : null
-    };
-    if (hasSellingPrice) {
-      updateData.sellingPrice = sellingPrice;
-    }
-    const updated = await prisma2.inventoryItem.update({
-      where: { id },
-      data: updateData
-    });
-    console.log(`[inventory:update] updated:`, {
-      id: updated.id,
-      quantityCount: updated.quantityCount?.toString(),
-      quantityGrams: updated.quantityGrams?.toString(),
-      sellingPrice: updated.sellingPrice
-    });
-    return ok({
-      id: updated.id,
-      name: updated.name,
-      unit: updated.unit,
-      quantityCount: bi(updated.quantityCount),
-      quantityGrams: bi(updated.quantityGrams),
-      sellingPrice: updated.sellingPrice,
-      createdAt: updated.createdAt
-    });
-  } catch (e) {
-    console.error(`[inventory:update] error:`, e);
-    return fail(e, "خطا در ویرایش قلم");
-  }
-});
-ipcMain.handle("inventory:delete", async (_e, id) => {
-  try {
-    const prisma2 = await getPrisma();
-    const delId = Number(id);
-    await prisma2.inventoryItem.delete({ where: { id: delId } });
-    return ok(true);
-  } catch (e) {
-    if (e?.code === "P2025") {
-      return { ok: false, error: "این قلم قبلاً حذف شده یا وجود ندارد", code: "P2025" };
-    }
-    return fail(e, "خطا در حذف قلم");
-  }
-});
-ipcMain.handle("recipe:getByProduct", async (_e, productId) => {
-  const prisma2 = await getPrisma();
-  const recipes = await prisma2.productRecipe.findMany({
-    where: { productId: Number(productId) },
-    include: { inventoryItem: true }
-  });
-  const formatted = recipes.map((recipe) => {
-    let displayAmount = Number(recipe.requiredAmount);
-    return {
-      id: recipe.id,
-      productId: recipe.productId,
-      inventoryItemId: recipe.inventoryItemId,
-      requiredAmount: displayAmount,
-      isOverhead: recipe.isOverhead,
-      isOptional: recipe.isOptional,
-      inventoryItem: {
-        ...recipe.inventoryItem,
-        sellingPrice: recipe.inventoryItem?.sellingPrice || 0
-      }
-    };
-  });
-  return formatted;
-});
-ipcMain.handle("recipe:create", async (_e, data) => {
-  const prisma2 = await getPrisma();
-  const inventoryItem = await prisma2.inventoryItem.findUnique({
-    where: { id: Number(data.inventoryItemId) }
-  });
-  if (!inventoryItem) {
-    return { error: "ماده اولیه یافت نشد" };
-  }
-  let finalAmount = Number(data.requiredAmount);
-  if (inventoryItem.unit === "KG") {
-    finalAmount = Number(data.requiredAmount);
-  } else {
-    finalAmount = Number(data.requiredAmount);
-  }
-  return prisma2.productRecipe.create({
-    data: {
-      productId: Number(data.productId),
-      inventoryItemId: Number(data.inventoryItemId),
-      requiredAmount: BigInt(Math.round(finalAmount)),
-      isOverhead: data.isOverhead ?? false,
-      isOptional: data.isOptional ?? false
-    }
-  });
-});
-ipcMain.handle("recipe:delete", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  return prisma2.productRecipe.delete({ where: { id: Number(id) } });
-});
-ipcMain.handle("settings:get", async () => {
-  const prisma2 = await getPrisma();
-  const row = await prisma2.appSettings.findFirst({ orderBy: { id: "asc" } });
-  return { ok: true, cafeName: row?.cafeName ?? null };
-});
-ipcMain.handle("settings:setCafeName", async (_e, cafeName) => {
-  const prisma2 = await getPrisma();
-  const name = String(cafeName ?? "").trim();
-  const existing = await prisma2.appSettings.findFirst({ orderBy: { id: "asc" } });
-  if (!existing) {
-    await prisma2.appSettings.create({ data: { cafeName: name || null } });
-  } else {
-    await prisma2.appSettings.update({
-      where: { id: existing.id },
-      data: { cafeName: name || null }
-    });
-  }
-  return { ok: true, cafeName: name || null };
-});
-ipcMain.handle("debts:list", async () => {
-  const prisma2 = await getPrisma();
-  return prisma2.debt.findMany({
-    orderBy: { createdAt: "desc" }
-  });
-});
-ipcMain.handle("debts:getById", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  return prisma2.debt.findUnique({
-    where: { id: Number(id) }
-  });
-});
-ipcMain.handle("debts:create", async (_e, data) => {
-  const prisma2 = await getPrisma();
-  return prisma2.debt.create({
-    data: {
-      customerName: String(data.customerName).trim(),
-      phone: data.phone ? String(data.phone).trim() : null,
-      amount: Number(data.amount),
-      paidAmount: 0,
-      remainingAmount: Number(data.amount),
-      description: data.description || null,
-      items: data.items || null,
-      status: "active"
-    }
-  });
-});
-ipcMain.handle("debts:partialPay", async (_e, id, payAmount, method) => {
-  const prisma2 = await getPrisma();
-  const debt = await prisma2.debt.findUnique({
-    where: { id: Number(id) }
-  });
-  if (!debt) {
-    return { error: "نسیه یافت نشد" };
-  }
-  const newPaidAmount = debt.paidAmount + Number(payAmount);
-  const newRemainingAmount = debt.amount - newPaidAmount;
-  let newStatus = "partially_paid";
-  if (newRemainingAmount <= 0) {
-    newStatus = "paid";
-  }
-  const updated = await prisma2.debt.update({
-    where: { id: Number(id) },
-    data: {
-      paidAmount: newPaidAmount,
-      remainingAmount: newRemainingAmount,
-      status: newStatus
-    }
-  });
-  return updated;
-});
-ipcMain.handle("debts:delete", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  return prisma2.debt.delete({ where: { id: Number(id) } });
-});
-ipcMain.handle("staff:list", async () => {
-  const prisma2 = await getPrisma();
-  return prisma2.staff.findMany({
-    orderBy: { id: "desc" },
-    include: {
-      attendances: { take: 10, orderBy: { date: "desc" } },
-      salaries: true
-      // ✅ فقط salaries را include کنید، shifts را حذف کنید
-    }
-  });
-});
-ipcMain.handle("staff:getById", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  return prisma2.staff.findUnique({
-    where: { id: Number(id) },
-    include: { attendances: true, salaries: true }
-    // ✅ اصلاح شد
-  });
-});
-ipcMain.handle("staff:create", async (_e, data) => {
-  const prisma2 = await getPrisma();
-  return prisma2.staff.create({
-    data: {
-      fullName: String(data.fullName).trim(),
-      phone: data.phone || null,
-      email: data.email || null,
-      position: data.position || "staff",
-      hourlyWage: Number(data.hourlyWage) || 0,
-      monthlySalary: Number(data.monthlySalary) || 0,
-      payType: data.payType || "hourly",
-      hireDate: data.hireDate ? new Date(data.hireDate) : /* @__PURE__ */ new Date(),
-      isActive: data.isActive !== false
-    }
-  });
-});
-ipcMain.handle("staff:update", async (_e, id, data) => {
-  const prisma2 = await getPrisma();
-  return prisma2.staff.update({
-    where: { id: Number(id) },
-    data: {
-      fullName: String(data.fullName).trim(),
-      phone: data.phone || null,
-      email: data.email || null,
-      position: data.position,
-      hourlyWage: Number(data.hourlyWage) || 0,
-      monthlySalary: Number(data.monthlySalary) || 0,
-      payType: data.payType,
-      isActive: data.isActive
-    }
-  });
-});
-ipcMain.handle("staff:delete", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  try {
-    await prisma2.attendance.deleteMany({
-      where: { staffId: Number(id) }
-    });
-    await prisma2.salary.deleteMany({
-      where: { staffId: Number(id) }
-    });
-    const deleted = await prisma2.staff.delete({
-      where: { id: Number(id) }
-    });
-    return { ok: true, data: deleted };
-  } catch (e) {
-    if (e?.code === "P2025") {
-      return { ok: false, error: "این کارمند قبلاً حذف شده یا وجود ندارد", code: "P2025" };
-    }
-    return fail(e, "خطا در حذف کارمند");
-  }
-});
-ipcMain.handle("shifts:list", async () => {
-  const prisma2 = await getPrisma();
-  return prisma2.shift.findMany({ orderBy: { startTime: "asc" } });
-});
-ipcMain.handle("shifts:create", async (_e, data) => {
-  const prisma2 = await getPrisma();
-  return prisma2.shift.create({
-    data: {
-      name: String(data.name).trim(),
-      startTime: data.startTime,
-      endTime: data.endTime,
-      description: data.description || null,
-      isActive: data.isActive !== false
-    }
-  });
-});
-ipcMain.handle("shifts:update", async (_e, id, data) => {
-  const prisma2 = await getPrisma();
-  return prisma2.shift.update({
-    where: { id: Number(id) },
-    data: {
-      name: String(data.name).trim(),
-      startTime: data.startTime,
-      endTime: data.endTime,
-      description: data.description || null,
-      isActive: data.isActive
-    }
-  });
-});
-ipcMain.handle("shifts:delete", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  return prisma2.shift.delete({ where: { id: Number(id) } });
-});
-ipcMain.handle("attendance:list", async (_e, filters) => {
-  const prisma2 = await getPrisma();
-  const where = {};
-  if (filters?.staffId) where.staffId = Number(filters.staffId);
-  if (filters?.startDate) where.date = { gte: new Date(filters.startDate) };
-  if (filters?.endDate) where.date = { lte: new Date(filters.endDate) };
-  return prisma2.attendance.findMany({
-    where,
-    include: { staff: true, shift: true },
-    orderBy: { date: "desc" }
-  });
-});
-ipcMain.handle("attendance:checkIn", async (_e, data) => {
-  const prisma2 = await getPrisma();
-  const today = /* @__PURE__ */ new Date();
-  today.setHours(0, 0, 0, 0);
-  const existing = await prisma2.attendance.findFirst({
-    where: {
-      staffId: Number(data.staffId),
-      date: { gte: today }
-    }
-  });
-  if (existing) {
-    return { error: "امروز قبلاً ورود ثبت شده است" };
-  }
-  return prisma2.attendance.create({
-    data: {
-      staffId: Number(data.staffId),
-      shiftId: Number(data.shiftId),
-      date: /* @__PURE__ */ new Date(),
-      checkIn: /* @__PURE__ */ new Date(),
-      status: data.status || "present",
-      note: data.note || null
-    }
-  });
-});
-ipcMain.handle("attendance:checkOut", async (_e, attendanceId) => {
-  const prisma2 = await getPrisma();
-  const attendance = await prisma2.attendance.findUnique({
-    where: { id: Number(attendanceId) },
-    include: { staff: true }
-  });
-  if (!attendance) {
-    return { error: "ثبت ورود یافت نشد" };
-  }
-  const checkOutTime = /* @__PURE__ */ new Date();
-  const checkInTime = new Date(attendance.checkIn);
-  const diffMs = checkOutTime - checkInTime;
-  const workHours = diffMs / (1e3 * 60 * 60);
-  return prisma2.attendance.update({
-    where: { id: Number(attendanceId) },
-    data: {
-      checkOut: checkOutTime,
-      workHours: parseFloat(workHours.toFixed(2))
-    }
-  });
-});
-ipcMain.handle("attendance:update", async (_e, id, data) => {
-  const prisma2 = await getPrisma();
-  const updateData = {};
-  if (data.checkIn) updateData.checkIn = new Date(data.checkIn);
-  if (data.checkOut) updateData.checkOut = new Date(data.checkOut);
-  if (data.status) updateData.status = data.status;
-  if (data.note !== void 0) updateData.note = data.note;
-  if ((updateData.checkIn || updateData.checkOut) && updateData.checkIn && updateData.checkOut) {
-    const diffMs = new Date(updateData.checkOut) - new Date(updateData.checkIn);
-    updateData.workHours = parseFloat((diffMs / (1e3 * 60 * 60)).toFixed(2));
-  } else if (updateData.checkOut && data.checkIn) {
-    const checkIn = data.checkIn ? new Date(data.checkIn) : (await prisma2.attendance.findUnique({ where: { id } })).checkIn;
-    const diffMs = new Date(updateData.checkOut) - new Date(checkIn);
-    updateData.workHours = parseFloat((diffMs / (1e3 * 60 * 60)).toFixed(2));
-  }
-  return prisma2.attendance.update({
-    where: { id: Number(id) },
-    data: updateData
-  });
-});
-ipcMain.handle("attendance:delete", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  return prisma2.attendance.delete({ where: { id: Number(id) } });
-});
-ipcMain.handle("salary:list", async (_e, filters) => {
-  const prisma2 = await getPrisma();
-  const where = {};
-  if (filters?.staffId) where.staffId = Number(filters.staffId);
-  if (filters?.year) where.year = filters.year;
-  if (filters?.month) where.month = filters.month;
-  if (filters?.status) where.status = filters.status;
-  return prisma2.salary.findMany({
-    where,
-    include: { staff: true },
-    orderBy: [{ year: "desc" }, { month: "desc" }]
-  });
-});
-ipcMain.handle("salary:calculate", async (_e, staffId, year, month) => {
-  const prisma2 = await getPrisma();
-  const staff = await prisma2.staff.findUnique({
-    where: { id: Number(staffId) }
-  });
-  if (!staff) {
-    return { error: "کارمند یافت نشد" };
-  }
-  const startDate = new Date(year, month - 1, 1);
-  const endDate = new Date(year, month, 0);
-  const attendances = await prisma2.attendance.findMany({
-    where: {
-      staffId: Number(staffId),
-      date: { gte: startDate, lte: endDate },
-      checkOut: { not: null }
-    }
-  });
-  const totalHours = attendances.reduce((sum, a) => sum + (a.workHours || 0), 0);
-  let baseAmount = 0;
-  if (staff.payType === "hourly") {
-    baseAmount = Math.round(totalHours * staff.hourlyWage);
-  } else {
-    baseAmount = staff.monthlySalary;
-  }
-  return {
-    staffId: staff.id,
-    staffName: staff.fullName,
-    year,
-    month,
-    totalHours: parseFloat(totalHours.toFixed(2)),
-    baseAmount,
-    existingSalary: null
-  };
-});
-ipcMain.handle("salary:save", async (_e, data) => {
-  const prisma2 = await getPrisma();
-  const existing = await prisma2.salary.findFirst({
-    where: {
-      staffId: Number(data.staffId),
-      year: data.year,
-      month: data.month
-    }
-  });
-  const salaryData = {
-    staffId: Number(data.staffId),
-    year: data.year,
-    month: data.month,
-    totalHours: data.totalHours || 0,
-    baseAmount: data.baseAmount || 0,
-    bonus: data.bonus || 0,
-    deduction: data.deduction || 0,
-    netAmount: (data.baseAmount || 0) + (data.bonus || 0) - (data.deduction || 0),
-    status: data.status || "pending",
-    description: data.description || null
-  };
-  if (existing) {
-    return prisma2.salary.update({
-      where: { id: existing.id },
-      data: salaryData
-    });
-  } else {
-    return prisma2.salary.create({ data: salaryData });
-  }
-});
-ipcMain.handle("salary:pay", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  return prisma2.salary.update({
-    where: { id: Number(id) },
-    data: {
-      status: "paid",
-      paidAt: /* @__PURE__ */ new Date()
-    }
-  });
-});
-ipcMain.handle("salary:delete", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  return prisma2.salary.delete({ where: { id: Number(id) } });
-});
-ipcMain.handle("login", async (_e, username, password) => {
-  const prisma2 = await getPrisma();
-  const user = await prisma2.user.findFirst({
-    where: {
-      username: String(username).trim(),
-      isActive: true
-    }
-  });
-  if (!user) {
-    return { success: false, error: "کاربر یافت نشد" };
-  }
-  if (user.password !== password) {
-    return { success: false, error: "رمز عبور اشتباه است" };
-  }
-  const token = randomBytes(64).toString("hex");
-  const session = await prisma2.session.create({
-    data: {
-      userId: user.id,
-      token,
-      isActive: true,
-      loginAt: /* @__PURE__ */ new Date()
-    }
-  });
-  return {
-    success: true,
-    token: session.token,
-    user: {
-      id: user.id,
-      username: user.username,
-      fullName: user.fullName,
-      role: user.role
-    }
-  };
-});
-ipcMain.handle("validateToken", async (_e, token) => {
-  const prisma2 = await getPrisma();
-  const session = await prisma2.session.findFirst({
-    where: {
-      token,
-      isActive: true,
-      logoutAt: null
-    },
-    include: { user: true }
-  });
-  if (!session) {
-    return { valid: false };
-  }
-  const now = /* @__PURE__ */ new Date();
-  const loginTime = new Date(session.loginAt);
-  const hoursDiff = (now - loginTime) / (1e3 * 60 * 60);
-  if (hoursDiff > 24) {
-    await prisma2.session.update({
-      where: { id: session.id },
-      data: { isActive: false }
-    });
-    return { valid: false };
-  }
-  return {
-    valid: true,
-    user: {
-      id: session.user.id,
-      fullName: session.user.fullName,
-      role: session.user.role
-    }
-  };
-});
-ipcMain.handle("logout", async (_e, token) => {
-  const prisma2 = await getPrisma();
-  await prisma2.session.updateMany({
-    where: { token, isActive: true },
-    data: { isActive: false, logoutAt: /* @__PURE__ */ new Date() }
-  });
-  return { success: true };
-});
-ipcMain.handle("getOnlineStatus", async (_e, userId) => {
-  const prisma2 = await getPrisma();
-  const activeSessions = await prisma2.session.count({
-    where: {
-      userId: Number(userId),
-      isActive: true,
-      logoutAt: null
-    }
-  });
-  return { isOnline: activeSessions > 0 };
-});
-ipcMain.handle("checkAdminExists", async () => {
-  const prisma2 = await getPrisma();
-  const admin = await prisma2.user.findFirst({
-    where: { role: "admin", isActive: true }
-  });
-  return { exists: !!admin };
-});
-ipcMain.handle("createAdmin", async (_e, data) => {
-  const prisma2 = await getPrisma();
-  const existingAdmin = await prisma2.user.findFirst({
-    where: { role: "admin" }
-  });
-  if (existingAdmin) {
-    return { success: false, error: "ادمین قبلاً ایجاد شده است" };
-  }
-  const existingUser = await prisma2.user.findUnique({
-    where: { username: String(data.username).trim() }
-  });
-  if (existingUser) {
-    return { success: false, error: "این نام کاربری قبلاً ثبت شده است" };
-  }
-  const user = await prisma2.user.create({
-    data: {
-      username: String(data.username).trim(),
-      password: String(data.password),
-      fullName: String(data.fullName).trim(),
-      role: "admin",
-      isActive: true
-    }
-  });
-  const token = randomBytes(64).toString("hex");
-  const session = await prisma2.session.create({
-    data: {
-      userId: user.id,
-      token,
-      isActive: true,
-      loginAt: /* @__PURE__ */ new Date()
-    }
-  });
-  return {
-    success: true,
-    token: session.token,
-    user: {
-      id: user.id,
-      username: user.username,
-      fullName: user.fullName,
-      role: user.role
-    }
-  };
-});
-ipcMain.handle("getSalesReports", async (_e, filters) => {
-  const prisma2 = await getPrisma();
-  const startDate = new Date(filters.startDate);
-  startDate.setHours(0, 0, 0, 0);
-  const endDate = new Date(filters.endDate);
-  endDate.setHours(23, 59, 59, 999);
-  const sales = await prisma2.sale.findMany({
-    where: {
-      createdAt: { gte: startDate, lte: endDate }
-    },
-    include: { saleItems: true }
-  });
-  const totalSales = sales.reduce((sum, s) => sum + s.totalAmount, 0);
-  const totalOrders = sales.length;
-  const averageOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
-  const totalCost = 0;
-  const totalProfit = totalSales - totalCost;
-  const dailyMap = /* @__PURE__ */ new Map();
-  sales.forEach((sale) => {
-    const date = sale.createdAt.toISOString().split("T")[0];
-    dailyMap.set(date, (dailyMap.get(date) || 0) + sale.totalAmount);
-  });
-  const dailySales = Array.from(dailyMap.entries()).map(([date, amount]) => ({ date, amount })).sort((a, b) => a.date.localeCompare(b.date));
-  const productMap = /* @__PURE__ */ new Map();
-  sales.forEach((sale) => {
-    sale.saleItems.forEach((item) => {
-      const existing = productMap.get(item.name);
-      if (existing) {
-        existing.quantity += item.quantity;
-        existing.totalAmount += item.total;
-      } else {
-        productMap.set(item.name, {
-          name: item.name,
-          quantity: item.quantity,
-          totalAmount: item.total
-        });
-      }
-    });
-  });
-  const topProducts = Array.from(productMap.values()).sort((a, b) => b.quantity - a.quantity).slice(0, 10);
-  const mostSoldProduct = topProducts[0] || { name: "", quantity: 0, totalAmount: 0 };
-  const shiftMap = /* @__PURE__ */ new Map();
-  sales.forEach((sale) => {
-    const shiftName = sale.shiftName || "شیفت نامشخص";
-    shiftMap.set(shiftName, (shiftMap.get(shiftName) || 0) + sale.totalAmount);
-  });
-  const shiftSales = Array.from(shiftMap.entries()).map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount);
-  const bestShift = shiftSales[0] || { name: "", amount: 0 };
-  const paymentBreakdown = {
-    cash: sales.filter((s) => s.paymentMethod === "cash").reduce((sum, s) => sum + s.totalAmount, 0),
-    card: sales.filter((s) => s.paymentMethod === "card").reduce((sum, s) => sum + s.totalAmount, 0),
-    cart: sales.filter((s) => s.paymentMethod === "cart").reduce((sum, s) => sum + s.totalAmount, 0),
-    debt: sales.filter((s) => s.paymentMethod === "debt").reduce((sum, s) => sum + s.totalAmount, 0)
-  };
-  const invoices = sales.map((sale) => ({
-    id: sale.id,
-    invoiceNumber: sale.invoiceNumber,
-    date: sale.createdAt,
-    totalAmount: sale.totalAmount,
-    paymentMethod: sale.paymentMethod,
-    customerName: sale.customerName,
-    itemsCount: sale.saleItems.length
-  }));
-  return {
-    success: true,
-    stats: {
-      totalSales,
-      totalOrders,
-      averageOrderValue: Math.round(averageOrderValue),
-      totalProfit: Math.round(totalProfit),
-      totalCost,
-      mostSoldProduct: {
-        name: mostSoldProduct.name,
-        quantity: mostSoldProduct.quantity,
-        totalAmount: mostSoldProduct.totalAmount
-      },
-      bestShift,
-      paymentBreakdown
-    },
-    dailySales,
-    topProducts,
-    shiftSales,
-    invoices
-  };
-});
-ipcMain.handle("createSale", async (_e, data) => {
-  console.log("[createSale] received data:", JSON.stringify(data, null, 2));
-  try {
-    const prisma2 = await getPrisma();
-    const invoiceNumber = `INV-${Date.now()}-${Math.floor(Math.random() * 1e3)}`;
-    console.log("[createSale] invoiceNumber:", invoiceNumber);
-    const sale = await prisma2.sale.create({
-      data: {
-        invoiceNumber,
-        totalAmount: data.totalAmount,
-        paymentMethod: data.paymentMethod,
-        customerName: data.customerName || null,
-        shiftName: data.shiftName || null,
-        items: JSON.stringify(data.items),
-        cashierName: data.cashierName || null
-      }
-    });
-    console.log("[createSale] sale created:", sale.id);
-    for (const item of data.items) {
-      await prisma2.saleItem.create({
+    const t = await c(), n = String(e?.name ?? "").trim(), s = e?.unit === "KG" ? "KG" : "COUNT", a = Number(e?.quantity ?? 0), u = Number(e?.minStock ?? 0), p = Number(e?.purchasePrice ?? 0);
+    if (!n) return { ok: !1, error: "نام قلم الزامی است" };
+    if (!Number.isFinite(a) || a < 0) return { ok: !1, error: "مقدار اولیه نمی‌تواند منفی باشد" };
+    if (!Number.isFinite(p) || p < 0) return { ok: !1, error: "قیمت خرید نمی‌تواند منفی باشد" };
+    const y = s === "COUNT" ? BigInt(Math.round(a)) : null, i = s === "KG" ? BigInt(Math.round(a * 1e3)) : null, l = await t.$transaction(async (S) => {
+      const b = a > 0 ? p / a : 0, f = Math.round(b * 1.05), w = await S.inventoryItem.create({
         data: {
-          saleId: sale.id,
-          productId: item.type === "product" ? Number(item.id) : null,
-          name: item.name,
-          quantity: item.quantity,
-          price: item.price,
-          total: item.total,
-          type: item.type
+          name: n,
+          unit: s,
+          sellingPrice: f,
+          minStock: u,
+          averageCost: b
         }
       });
-    }
-    console.log("[createSale] sale items created successfully");
-    return { success: true, sale };
-  } catch (error) {
-    console.error("[createSale] error:", error);
-    return { success: false, error: error.message };
+      return a > 0 && await S.inventoryTransaction.create({
+        data: {
+          inventoryItemId: w.id,
+          type: "IN",
+          quantityCount: y,
+          quantityGrams: i,
+          purchasePrice: p,
+          // ثبت کل هزینه پرداخت شده فاکتور در لاگ
+          description: "موجودی اولیه"
+        }
+      }), w;
+    });
+    return h({
+      id: l.id,
+      name: l.name,
+      unit: l.unit,
+      quantityCount: k(y || 0n),
+      quantityGrams: k(i || 0n),
+      sellingPrice: l.sellingPrice,
+      minStock: l.minStock,
+      averageCost: l.averageCost,
+      createdAt: l.createdAt
+    });
+  } catch (t) {
+    return g(t, "خطا در افزودن قلم");
   }
 });
-ipcMain.handle("customers:list", async () => {
-  const prisma2 = await getPrisma();
-  return prisma2.customer.findMany({
-    orderBy: { id: "desc" },
-    include: { debts: true, purchases: true }
-  });
+o.handle("inventory:update", async (r, e) => {
+  try {
+    const t = await c(), n = Number(e?.id), s = String(e?.name ?? "").trim(), a = e?.unit === "KG" ? "KG" : "COUNT", u = e?.minStock !== void 0, p = u ? Number(e.minStock) : void 0;
+    if (!Number.isFinite(n)) return { ok: !1, error: "شناسه نامعتبر" };
+    if (!s) return { ok: !1, error: "نام قلم الزامی است" };
+    const y = { name: s, unit: a };
+    u && (y.minStock = p);
+    const i = await t.inventoryItem.update({
+      where: { id: n },
+      data: y
+    });
+    return h({
+      id: i.id,
+      name: i.name,
+      unit: i.unit,
+      sellingPrice: i.sellingPrice,
+      minStock: i.minStock,
+      averageCost: i.averageCost,
+      createdAt: i.createdAt
+    });
+  } catch (t) {
+    return g(t, "خطا در ویرایش قلم");
+  }
 });
-ipcMain.handle("customers:getById", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  return prisma2.customer.findUnique({
-    where: { id: Number(id) },
-    include: { debts: true, purchases: { orderBy: { createdAt: "desc" } } }
-  });
+o.handle("inventory:delete", async (r, e) => {
+  try {
+    const t = await c(), n = Number(e);
+    return await t.inventoryTransaction.deleteMany({
+      where: { inventoryItemId: n }
+    }), await t.inventoryItem.delete({ where: { id: n } }), h(!0);
+  } catch (t) {
+    return t?.code === "P2025" ? { ok: !1, error: "این قلم قبلاً حذف شده یا وجود ندارد", code: "P2025" } : g(t, "خطا در حذف قلم");
+  }
 });
-ipcMain.handle("customers:create", async (_e, data) => {
-  const prisma2 = await getPrisma();
-  return prisma2.customer.create({
+o.handle("inventory:getTransactions", async (r, e) => {
+  try {
+    const s = (await (await c()).inventoryTransaction.findMany({
+      where: { inventoryItemId: Number(e) },
+      orderBy: { id: "desc" }
+    })).map((a) => ({
+      id: a.id,
+      type: a.type,
+      quantityCount: k(a.quantityCount),
+      quantityGrams: k(a.quantityGrams),
+      purchasePrice: a.purchasePrice || 0,
+      description: a.description,
+      createdAt: a.createdAt
+    }));
+    return h(s);
+  } catch (t) {
+    return g(t, "خطا در دریافت تاریخچه کالا");
+  }
+});
+o.handle("inventory:addTransaction", async (r, e) => {
+  try {
+    const t = await c(), n = Number(e.inventoryItemId), s = e.type === "OUT" ? "OUT" : "IN", a = Number(e.quantity || 0), u = Number(e.purchasePrice || 0), p = String(e.description || "").trim();
+    if (!n) return { ok: !1, error: "کالا مشخص نشده است" };
+    if (!Number.isFinite(a) || a <= 0) return { ok: !1, error: "مقدار باید بزرگ‌تر از صفر باشد" };
+    if (s === "IN" && (!Number.isFinite(u) || u < 0))
+      return { ok: !1, error: "قیمت خرید وارد شده معتبر نیست" };
+    const y = await t.$transaction(async (i) => {
+      const l = await i.inventoryItem.findUnique({
+        where: { id: n },
+        include: { transactions: !0 }
+      });
+      if (!l) throw new Error("کالا یافت نشد");
+      let S = BigInt(0), b = BigInt(0);
+      l.transactions.forEach((N) => {
+        N.type === "IN" ? (N.quantityCount && (S += BigInt(N.quantityCount)), N.quantityGrams && (b += BigInt(N.quantityGrams))) : N.type === "OUT" && (N.quantityCount && (S -= BigInt(N.quantityCount)), N.quantityGrams && (b -= BigInt(N.quantityGrams)));
+      });
+      const f = l.unit === "KG" ? Number(b) / 1e3 : Number(S);
+      let w = l.averageCost;
+      if (s === "IN") {
+        const N = f < 0 ? 0 : f, E = N * l.averageCost, d = u, m = N + a;
+        w = m > 0 ? (E + d) / m : u / a;
+      }
+      const D = l.unit === "COUNT" ? BigInt(Math.round(a)) : null, q = l.unit === "KG" ? BigInt(Math.round(a * 1e3)) : null, P = await i.inventoryTransaction.create({
+        data: {
+          inventoryItemId: n,
+          type: s,
+          quantityCount: D,
+          quantityGrams: q,
+          purchasePrice: s === "IN" ? u : null,
+          description: p
+        }
+      }), M = Math.round(w * 1.05);
+      return await i.inventoryItem.update({
+        where: { id: n },
+        data: {
+          averageCost: w,
+          sellingPrice: s === "IN" ? M : l.sellingPrice
+        }
+      }), P;
+    });
+    return h({
+      id: y.id,
+      type: y.type,
+      quantityCount: k(y.quantityCount),
+      quantityGrams: k(y.quantityGrams),
+      purchasePrice: y.purchasePrice,
+      description: y.description,
+      createdAt: y.createdAt
+    });
+  } catch (t) {
+    return g(t, t.message || "خطا در ثبت سند انبار");
+  }
+});
+o.handle("recipe:getByProduct", async (r, e) => (await (await c()).productRecipe.findMany({
+  where: { productId: Number(e) },
+  include: { inventoryItem: !0 }
+})).map((a) => {
+  let u = Number(a.requiredAmount);
+  return {
+    id: a.id,
+    productId: a.productId,
+    inventoryItemId: a.inventoryItemId,
+    requiredAmount: u,
+    isOverhead: a.isOverhead,
+    isOptional: a.isOptional,
+    inventoryItem: {
+      ...a.inventoryItem,
+      sellingPrice: a.inventoryItem?.sellingPrice || 0
+    }
+  };
+}));
+o.handle("recipe:create", async (r, e) => {
+  const t = await c(), n = await t.inventoryItem.findUnique({
+    where: { id: Number(e.inventoryItemId) }
+  });
+  if (!n)
+    return { error: "ماده اولیه یافت نشد" };
+  let s = Number(e.requiredAmount);
+  return n.unit, s = Number(e.requiredAmount), t.productRecipe.create({
     data: {
-      fullName: String(data.fullName).trim(),
-      phone: String(data.phone).trim(),
-      email: data.email || null,
-      address: data.address || null,
-      birthDate: data.birthDate ? new Date(data.birthDate) : null,
-      note: data.note || null
+      productId: Number(e.productId),
+      inventoryItemId: Number(e.inventoryItemId),
+      requiredAmount: BigInt(Math.round(s)),
+      isOverhead: e.isOverhead ?? !1,
+      isOptional: e.isOptional ?? !1
     }
   });
 });
-ipcMain.handle("customers:update", async (_e, id, data) => {
-  const prisma2 = await getPrisma();
-  return prisma2.customer.update({
-    where: { id: Number(id) },
+o.handle("recipe:delete", async (r, e) => (await c()).productRecipe.delete({ where: { id: Number(e) } }));
+o.handle("settings:get", async () => ({ ok: !0, cafeName: (await (await c()).appSettings.findFirst({ orderBy: { id: "asc" } }))?.cafeName ?? null }));
+o.handle("settings:setCafeName", async (r, e) => {
+  const t = await c(), n = String(e ?? "").trim(), s = await t.appSettings.findFirst({ orderBy: { id: "asc" } });
+  return s ? await t.appSettings.update({
+    where: { id: s.id },
+    data: { cafeName: n || null }
+  }) : await t.appSettings.create({ data: { cafeName: n || null } }), { ok: !0, cafeName: n || null };
+});
+o.handle("debts:list", async () => (await c()).debt.findMany({
+  orderBy: { createdAt: "desc" }
+}));
+o.handle("debts:getById", async (r, e) => (await c()).debt.findUnique({
+  where: { id: Number(e) }
+}));
+o.handle("debts:create", async (r, e) => (await c()).debt.create({
+  data: {
+    customerName: String(e.customerName).trim(),
+    phone: e.phone ? String(e.phone).trim() : null,
+    amount: Number(e.amount),
+    paidAmount: 0,
+    remainingAmount: Number(e.amount),
+    description: e.description || null,
+    items: e.items || null,
+    status: "active"
+  }
+}));
+o.handle("debts:partialPay", async (r, e, t, n) => {
+  const s = await c(), a = await s.debt.findUnique({
+    where: { id: Number(e) }
+  });
+  if (!a)
+    return { error: "نسیه یافت نشد" };
+  const u = a.paidAmount + Number(t), p = a.amount - u;
+  let y = "partially_paid";
+  return p <= 0 && (y = "paid"), await s.debt.update({
+    where: { id: Number(e) },
     data: {
-      fullName: String(data.fullName).trim(),
-      phone: String(data.phone).trim(),
-      email: data.email || null,
-      address: data.address || null,
-      birthDate: data.birthDate ? new Date(data.birthDate) : null,
-      note: data.note || null
+      paidAmount: u,
+      remainingAmount: p,
+      status: y
     }
   });
 });
-ipcMain.handle("customers:delete", async (_e, id) => {
-  const prisma2 = await getPrisma();
-  await prisma2.customerPurchase.deleteMany({ where: { customerId: Number(id) } });
-  return prisma2.customer.delete({ where: { id: Number(id) } });
+o.handle("debts:delete", async (r, e) => (await c()).debt.delete({ where: { id: Number(e) } }));
+o.handle("staff:list", async () => (await c()).staff.findMany({ orderBy: { id: "desc" } }));
+o.handle("staff:create", async (r, e) => (await c()).staff.create({
+  data: {
+    fullName: String(e.fullName).trim(),
+    phone: e.phone || null,
+    nationalId: e.nationalId || null,
+    address: e.address || null
+  }
+}));
+o.handle("staff:delete", async (r, e) => {
+  const t = await c();
+  return await t.activityLog.deleteMany({ where: { staffId: Number(e) } }), await t.workSession.deleteMany({ where: { staffId: Number(e) } }), t.staff.delete({ where: { id: Number(e) } });
 });
-app.whenReady().then(() => {
-  console.log("[main] app.whenReady");
-  createWindow();
+o.handle("staff:chargeWallet", async (r, { staffId: e, amount: t }) => {
+  try {
+    const n = await c();
+    if (!await n.staff.findUnique({ where: { id: Number(e) } })) return { ok: !1, error: "کارمند یافت نشد" };
+    const a = await n.staff.update({
+      where: { id: Number(e) },
+      data: { walletBalance: { increment: Number(t) } }
+    });
+    return await n.activityLog.create({
+      data: {
+        staffId: Number(e),
+        actionType: "سیستم",
+        description: `کیف پول کارمند توسط مدیریت به مبلغ ${Number(t).toLocaleString()} تومان شارژ شد. موجودی جدید: ${a.walletBalance.toLocaleString()} تومان`
+      }
+    }), { ok: !0, staff: a };
+  } catch {
+    return { ok: !1, error: "خطا در شارژ کیف پول" };
+  }
 });
-app.on("window-all-closed", () => {
-  console.log("[main] window-all-closed");
-  if (process.platform !== "darwin") app.quit();
+o.handle("staff:useWallet", async (r, { staffId: e, amount: t }) => {
+  try {
+    const n = await c(), s = await n.staff.findUnique({ where: { id: Number(e) } });
+    return s ? s.walletBalance < t ? { ok: !1, error: "موجودی کیف پول شما کافی نیست" } : { ok: !0, balance: (await n.staff.update({
+      where: { id: Number(e) },
+      data: { walletBalance: { decrement: Number(t) } }
+    })).walletBalance } : { ok: !1, error: "کارمند یافت نشد" };
+  } catch {
+    return { ok: !1, error: "خطا در پردازش کیف پول" };
+  }
+});
+o.handle("session:start", async (r, e) => {
+  try {
+    const t = await c();
+    if (await t.workSession.findFirst({ where: { status: "OPEN" } }))
+      return { ok: !1, error: "یک شیفت فعال از قبل وجود دارد. ابتدا آن را ببندید." };
+    const s = await t.staff.findUnique({ where: { id: Number(e) } });
+    if (!s) return { ok: !1, error: "کارمند یافت نشد" };
+    const a = s.walletBalance, u = await t.workSession.create({
+      data: {
+        staffId: Number(e),
+        startCash: a,
+        // 👈 مقداردهی خودکار
+        status: "OPEN",
+        startTime: /* @__PURE__ */ new Date()
+      },
+      include: { staff: !0 }
+    });
+    return await t.activityLog.create({
+      data: {
+        staffId: Number(e),
+        actionType: "سیستم",
+        description: `شروع شیفت کاری با موجودی کیف پول مصوب (${a.toLocaleString()} تومان)`
+      }
+    }), { ok: !0, session: u };
+  } catch {
+    return { ok: !1, error: "خطا در شروع شیفت" };
+  }
+});
+o.handle("session:end", async (r, e) => {
+  const t = await c(), n = await t.workSession.findUnique({ where: { id: Number(e) } });
+  if (!n) return { ok: !1, error: "شیفت یافت نشد" };
+  const s = /* @__PURE__ */ new Date(), a = s - new Date(n.startTime), u = parseFloat((a / (1e3 * 60 * 60)).toFixed(2)), p = await t.workSession.update({
+    where: { id: Number(e) },
+    data: {
+      endTime: s,
+      workHours: u,
+      status: "CLOSED"
+    }
+  });
+  return await t.activityLog.create({
+    data: {
+      staffId: n.staffId,
+      actionType: "SYSTEM",
+      description: `پایان شیفت. کارکرد: ${u} ساعت`
+    }
+  }), { ok: !0, closedSession: p };
+});
+o.handle("session:getActive", async () => (await c()).workSession.findFirst({
+  where: { status: "OPEN" },
+  include: { staff: !0 }
+}));
+o.handle("session:list", async () => (await c()).workSession.findMany({
+  include: { staff: !0 },
+  orderBy: { startTime: "desc" }
+}));
+o.handle("logs:list", async () => (await c()).activityLog.findMany({
+  include: { staff: !0 },
+  orderBy: { createdAt: "desc" },
+  take: 200
+  // نمایش 200 فعالیت اخیر
+}));
+o.handle("logs:add", async (r, e, t, n) => (await c()).activityLog.create({
+  data: { staffId: Number(e), actionType: t, description: n }
+}));
+o.handle("login", async (r, e, t) => {
+  const n = await c(), s = await n.user.findFirst({
+    where: {
+      username: String(e).trim(),
+      isActive: !0
+    }
+  });
+  if (!s)
+    return { success: !1, error: "کاربر یافت نشد" };
+  if (s.password !== t)
+    return { success: !1, error: "رمز عبور اشتباه است" };
+  const a = O(64).toString("hex");
+  return {
+    success: !0,
+    token: (await n.session.create({
+      data: {
+        userId: s.id,
+        token: a,
+        isActive: !0,
+        loginAt: /* @__PURE__ */ new Date()
+      }
+    })).token,
+    user: {
+      id: s.id,
+      username: s.username,
+      fullName: s.fullName,
+      role: s.role
+    }
+  };
+});
+o.handle("validateToken", async (r, e) => {
+  const t = await c(), n = await t.session.findFirst({
+    where: {
+      token: e,
+      isActive: !0,
+      logoutAt: null
+    },
+    include: { user: !0 }
+  });
+  if (!n)
+    return { valid: !1 };
+  const s = /* @__PURE__ */ new Date(), a = new Date(n.loginAt);
+  return (s - a) / (1e3 * 60 * 60) > 24 ? (await t.session.update({
+    where: { id: n.id },
+    data: { isActive: !1 }
+  }), { valid: !1 }) : {
+    valid: !0,
+    user: {
+      id: n.user.id,
+      fullName: n.user.fullName,
+      role: n.user.role
+    }
+  };
+});
+o.handle("logout", async (r, e) => (await (await c()).session.updateMany({
+  where: { token: e, isActive: !0 },
+  data: { isActive: !1, logoutAt: /* @__PURE__ */ new Date() }
+}), { success: !0 }));
+o.handle("getOnlineStatus", async (r, e) => ({ isOnline: await (await c()).session.count({
+  where: {
+    userId: Number(e),
+    isActive: !0,
+    logoutAt: null
+  }
+}) > 0 }));
+o.handle("checkAdminExists", async () => ({ exists: !!await (await c()).user.findFirst({
+  where: { role: "admin", isActive: !0 }
+}) }));
+o.handle("createAdmin", async (r, e) => {
+  const t = await c();
+  if (await t.user.findFirst({
+    where: { role: "admin" }
+  }))
+    return { success: !1, error: "ادمین قبلاً ایجاد شده است" };
+  if (await t.user.findUnique({
+    where: { username: String(e.username).trim() }
+  }))
+    return { success: !1, error: "این نام کاربری قبلاً ثبت شده است" };
+  const a = await t.user.create({
+    data: {
+      username: String(e.username).trim(),
+      password: String(e.password),
+      fullName: String(e.fullName).trim(),
+      role: "admin",
+      isActive: !0
+    }
+  }), u = O(64).toString("hex");
+  return {
+    success: !0,
+    token: (await t.session.create({
+      data: {
+        userId: a.id,
+        token: u,
+        isActive: !0,
+        loginAt: /* @__PURE__ */ new Date()
+      }
+    })).token,
+    user: {
+      id: a.id,
+      username: a.username,
+      fullName: a.fullName,
+      role: a.role
+    }
+  };
+});
+o.handle("getSalesReports", async (r, e) => {
+  const t = await c(), n = new Date(e.startDate);
+  n.setHours(0, 0, 0, 0);
+  const s = new Date(e.endDate);
+  s.setHours(23, 59, 59, 999);
+  const a = await t.sale.findMany({
+    where: {
+      createdAt: { gte: n, lte: s }
+    },
+    include: { saleItems: !0 }
+  }), u = a.reduce((d, m) => d + m.totalAmount, 0), p = a.length, y = p > 0 ? u / p : 0, i = 0, l = u - i, S = /* @__PURE__ */ new Map();
+  a.forEach((d) => {
+    const m = d.createdAt.toISOString().split("T")[0];
+    S.set(m, (S.get(m) || 0) + d.totalAmount);
+  });
+  const b = Array.from(S.entries()).map(([d, m]) => ({ date: d, amount: m })).sort((d, m) => d.date.localeCompare(m.date)), f = /* @__PURE__ */ new Map();
+  a.forEach((d) => {
+    d.saleItems.forEach((m) => {
+      const B = f.get(m.name);
+      B ? (B.quantity += m.quantity, B.totalAmount += m.total) : f.set(m.name, {
+        name: m.name,
+        quantity: m.quantity,
+        totalAmount: m.total
+      });
+    });
+  });
+  const w = Array.from(f.values()).sort((d, m) => m.quantity - d.quantity).slice(0, 10), D = w[0] || { name: "", quantity: 0, totalAmount: 0 }, q = /* @__PURE__ */ new Map();
+  a.forEach((d) => {
+    const m = d.shiftName || "شیفت نامشخص";
+    q.set(m, (q.get(m) || 0) + d.totalAmount);
+  });
+  const P = Array.from(q.entries()).map(([d, m]) => ({ name: d, amount: m })).sort((d, m) => m.amount - d.amount), M = P[0] || { name: "", amount: 0 }, N = {
+    cash: a.filter((d) => d.paymentMethod === "cash").reduce((d, m) => d + m.totalAmount, 0),
+    card: a.filter((d) => d.paymentMethod === "card").reduce((d, m) => d + m.totalAmount, 0),
+    cart: a.filter((d) => d.paymentMethod === "cart").reduce((d, m) => d + m.totalAmount, 0),
+    debt: a.filter((d) => d.paymentMethod === "debt").reduce((d, m) => d + m.totalAmount, 0)
+  }, E = a.map((d) => ({
+    id: d.id,
+    invoiceNumber: d.invoiceNumber,
+    date: d.createdAt,
+    totalAmount: d.totalAmount,
+    paymentMethod: d.paymentMethod,
+    customerName: d.customerName,
+    itemsCount: d.saleItems.length
+  }));
+  return {
+    success: !0,
+    stats: {
+      totalSales: u,
+      totalOrders: p,
+      averageOrderValue: Math.round(y),
+      totalProfit: Math.round(l),
+      totalCost: i,
+      mostSoldProduct: {
+        name: D.name,
+        quantity: D.quantity,
+        totalAmount: D.totalAmount
+      },
+      bestShift: M,
+      paymentBreakdown: N
+    },
+    dailySales: b,
+    topProducts: w,
+    shiftSales: P,
+    invoices: E
+  };
+});
+o.handle("createSale", async (r, e) => {
+  console.log("[createSale] received data:", JSON.stringify(e, null, 2));
+  try {
+    const t = await c(), n = `INV-${Date.now()}-${Math.floor(Math.random() * 1e3)}`;
+    console.log("[createSale] invoiceNumber:", n);
+    const s = await t.sale.create({
+      data: {
+        invoiceNumber: n,
+        totalAmount: e.totalAmount,
+        paymentMethod: e.paymentMethod,
+        customerName: e.customerName || null,
+        shiftName: e.shiftName || null,
+        items: JSON.stringify(e.items),
+        cashierName: e.cashierName || null
+      }
+    });
+    console.log("[createSale] sale created:", s.id);
+    for (const a of e.items)
+      await t.saleItem.create({
+        data: {
+          saleId: s.id,
+          productId: a.type === "product" ? Number(a.id) : null,
+          name: a.name,
+          quantity: a.quantity,
+          price: a.price,
+          total: a.total,
+          type: a.type
+        }
+      });
+    return console.log("[createSale] sale items created successfully"), { success: !0, sale: s };
+  } catch (t) {
+    return console.error("[createSale] error:", t), { success: !1, error: t.message };
+  }
+});
+o.handle("customers:list", async () => (await c()).customer.findMany({
+  orderBy: { id: "desc" },
+  include: { debts: !0, purchases: !0 }
+}));
+o.handle("customers:getById", async (r, e) => (await c()).customer.findUnique({
+  where: { id: Number(e) },
+  include: { debts: !0, purchases: { orderBy: { createdAt: "desc" } } }
+}));
+o.handle("customers:create", async (r, e) => (await c()).customer.create({
+  data: {
+    fullName: String(e.fullName).trim(),
+    phone: String(e.phone).trim(),
+    email: e.email || null,
+    address: e.address || null,
+    birthDate: e.birthDate ? new Date(e.birthDate) : null,
+    note: e.note || null
+  }
+}));
+o.handle("customers:update", async (r, e, t) => (await c()).customer.update({
+  where: { id: Number(e) },
+  data: {
+    fullName: String(t.fullName).trim(),
+    phone: String(t.phone).trim(),
+    email: t.email || null,
+    address: t.address || null,
+    birthDate: t.birthDate ? new Date(t.birthDate) : null,
+    note: t.note || null
+  }
+}));
+o.handle("customers:delete", async (r, e) => {
+  const t = await c();
+  return await t.customerPurchase.deleteMany({ where: { customerId: Number(e) } }), t.customer.delete({ where: { id: Number(e) } });
+});
+o.handle("expenses:list", async (r, e) => {
+  try {
+    const t = await c();
+    let n, s;
+    if (e?.startDate && e?.endDate) {
+      const i = new Date(e.startDate);
+      i.setHours(0, 0, 0, 0);
+      const l = new Date(e.endDate);
+      l.setHours(23, 59, 59, 999), n = { gte: i, lte: l }, s = { gte: i, lte: l };
+    }
+    const a = await t.expense.findMany({
+      where: n ? { date: n } : {}
+    }), u = await t.pettyCash.findMany({
+      where: n ? { type: "EXPENSE", date: n } : { type: "EXPENSE" }
+    }), p = await t.inventoryTransaction.findMany({
+      where: s ? { type: "IN", createdAt: s } : { type: "IN" },
+      include: { inventoryItem: !0 }
+    }), y = [
+      ...a.map((i) => ({
+        id: `exp_${i.id}`,
+        realId: i.id,
+        source: "DIRECT",
+        amount: i.amount,
+        category: i.category,
+        description: i.description,
+        date: i.date || i.createdAt
+      })),
+      ...u.map((i) => ({
+        id: `petty_${i.id}`,
+        realId: i.id,
+        source: "PETTY_CASH",
+        amount: i.amount,
+        category: i.category || "متفرقه",
+        description: i.description,
+        date: i.date || i.createdAt
+      })),
+      ...p.map((i) => ({
+        id: `inv_${i.id}`,
+        realId: i.id,
+        source: "INVENTORY",
+        amount: i.purchasePrice || 0,
+        category: "تامین مواد اولیه",
+        description: `فاکتور خرید: ${i.inventoryItem?.name || "کالا"} - ${i.description || ""}`,
+        date: i.createdAt
+      }))
+    ];
+    return y.sort((i, l) => new Date(l.date) - new Date(i.date)), h(y);
+  } catch (t) {
+    return g(t, "خطا در خواندن لیست تجمیعی هزینه‌ها");
+  }
+});
+o.handle("expenses:create", async (r, e) => {
+  try {
+    const t = await c(), n = Number(e?.amount ?? 0), s = String(e?.category ?? "").trim(), a = String(e?.description ?? "").trim(), u = e?.date ? new Date(e.date) : /* @__PURE__ */ new Date();
+    if (n <= 0) return { ok: !1, error: "مبلغ هزینه باید بزرگ‌تر از صفر باشد" };
+    if (!s) return { ok: !1, error: "دسته‌بندی الزامی است" };
+    const p = await t.expense.create({
+      data: { amount: n, category: s, description: a || null, date: u }
+    });
+    return h(p);
+  } catch (t) {
+    return g(t, "خطا در ثبت هزینه جدید");
+  }
+});
+o.handle("expenses:delete", async (r, e) => {
+  try {
+    return await (await c()).expense.delete({ where: { id: Number(e) } }), h(!0);
+  } catch (t) {
+    return g(t, "خطا در حذف هزینه");
+  }
+});
+o.handle("incomes:list", async (r, e) => {
+  try {
+    const t = await c(), n = {};
+    e?.startDate && e?.endDate && (n.date = {
+      gte: new Date(e.startDate),
+      lte: new Date(e.endDate)
+    });
+    const s = await t.income.findMany({
+      where: n,
+      orderBy: { date: "desc" }
+    });
+    return h(s);
+  } catch (t) {
+    return g(t, "خطا در خواندن لیست درآمدها");
+  }
+});
+o.handle("incomes:create", async (r, e) => {
+  try {
+    const t = await c(), n = Number(e?.amount ?? 0), s = String(e?.category ?? "").trim(), a = String(e?.description ?? "").trim(), u = e?.date ? new Date(e.date) : /* @__PURE__ */ new Date();
+    if (n <= 0) return { ok: !1, error: "مبلغ نامعتبر" };
+    if (!s) return { ok: !1, error: "دسته‌بندی الزامی است" };
+    const p = await t.income.create({
+      data: { amount: n, category: s, description: a || null, date: u }
+    });
+    return h(p);
+  } catch (t) {
+    return g(t, "خطا در ثبت درآمد");
+  }
+});
+o.handle("incomes:delete", async (r, e) => {
+  try {
+    return await (await c()).income.delete({ where: { id: Number(e) } }), h(!0);
+  } catch (t) {
+    return g(t, "خطا در حذف درآمد");
+  }
+});
+o.handle("incomes:getReport", async (r, e) => {
+  try {
+    const t = await c(), n = {}, s = {};
+    if (e?.startDate && e?.endDate) {
+      const i = new Date(e.startDate);
+      i.setHours(0, 0, 0, 0);
+      const l = new Date(e.endDate);
+      l.setHours(23, 59, 59, 999), n.date = { gte: i, lte: l }, s.createdAt = { gte: i, lte: l };
+    }
+    const u = (await t.income.findMany({ where: n })).reduce((i, l) => i + l.amount, 0), y = (await t.sale.findMany({ where: s })).reduce((i, l) => i + l.totalAmount, 0);
+    return h({
+      totalManual: u,
+      totalSales: y,
+      totalIncomes: u + y
+    });
+  } catch (t) {
+    return g(t, "خطا در محاسبه گزارش درآمد");
+  }
+});
+o.handle("pettyCash:list", async (r, e) => {
+  try {
+    const t = await c(), n = {};
+    e?.startDate && e?.endDate && (n.date = {
+      gte: new Date(e.startDate),
+      lte: new Date(e.endDate)
+    });
+    const s = await t.pettyCash.findMany({
+      where: n,
+      orderBy: { date: "desc" }
+    }), a = await t.pettyCash.findMany(), u = a.filter((i) => i.type === "CHARGE").reduce((i, l) => i + l.amount, 0), p = a.filter((i) => i.type === "EXPENSE").reduce((i, l) => i + l.amount, 0), y = u - p;
+    return h({ rows: s, currentBalance: y, totalCharged: u, totalSpent: p });
+  } catch (t) {
+    return g(t, "خطا در خواندن لیست تنخواه");
+  }
+});
+o.handle("pettyCash:create", async (r, e) => {
+  try {
+    const t = await c(), n = Number(e?.amount ?? 0), s = e?.type === "CHARGE" ? "CHARGE" : "EXPENSE", a = e?.category || null, u = String(e?.description ?? "").trim(), p = e?.date ? new Date(e.date) : /* @__PURE__ */ new Date();
+    if (n <= 0) return { ok: !1, error: "مبلغ باید بیشتر از صفر باشد" };
+    const y = await t.pettyCash.create({
+      data: { type: s, amount: n, category: a, description: u, date: p }
+    });
+    return h(y);
+  } catch (t) {
+    return g(t, "خطا در ثبت رکورد تنخواه");
+  }
+});
+o.handle("pettyCash:delete", async (r, e) => {
+  try {
+    return await (await c()).pettyCash.delete({ where: { id: Number(e) } }), h(!0);
+  } catch (t) {
+    return g(t, "خطا در حذف رکورد تنخواه");
+  }
+});
+o.handle("expenses:getReport", async (r, e) => {
+  try {
+    const t = await c(), n = {}, s = { type: "IN" }, a = { type: "EXPENSE" };
+    if (e?.startDate && e?.endDate) {
+      const f = new Date(e.startDate);
+      f.setHours(0, 0, 0, 0);
+      const w = new Date(e.endDate);
+      w.setHours(23, 59, 59, 999), n.date = { gte: f, lte: w }, s.createdAt = { gte: f, lte: w }, a.date = { gte: f, lte: w };
+    }
+    const u = await t.expense.findMany({ where: n }), p = u.reduce((f, w) => f + w.amount, 0), y = await t.pettyCash.findMany({ where: a }), i = y.reduce((f, w) => f + w.amount, 0), S = (await t.inventoryTransaction.findMany({ where: s })).reduce((f, w) => f + Number(w.purchasePrice || 0), 0), b = p + i;
+    return h({
+      totalOperational: b,
+      // تنخواه به صورت خودکار اینجا جمع شد
+      totalInventoryPurchases: S,
+      totalExpenses: b + S,
+      operationalExpenses: u,
+      pettyCashExpenses: y
+    });
+  } catch (t) {
+    return g(t, "خطا در محاسبه گزارش هزینه‌ها");
+  }
+});
+I.whenReady().then(() => {
+  console.log("[main] app.whenReady"), j();
+});
+I.on("window-all-closed", () => {
+  console.log("[main] window-all-closed"), process.platform !== "darwin" && I.quit();
 });

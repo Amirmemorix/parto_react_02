@@ -1,66 +1,91 @@
-import { app } from "electron"
-import path from "path"
-import fs from "fs"
-import { execSync } from "child_process"
+import { app } from "electron";
+import path from "path";
+import fs from "fs";
+import { PrismaClient } from "@prisma/client";
 
-let prisma = null
+let prisma = null;
 
-function ensureDir(p) {
-  if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true })
+/* ----------------------------- */
+/* Helpers */
+/* ----------------------------- */
+
+function ensureDir(dir) {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
 }
 
-function copyIfMissing(src, dest) {
-  if (fs.existsSync(dest)) return
-  ensureDir(path.dirname(dest))
-  fs.copyFileSync(src, dest)
-}
+/* ----------------------------- */
+/* Template Database */
+/* ----------------------------- */
 
 function getTemplateDbPath() {
   if (app.isPackaged) {
-    return path.join(process.resourcesPath, "prisma", "dev.sqlite")
+    return path.join(process.resourcesPath, "prisma", "template.sqlite");
   }
 
-  return path.join(app.getAppPath(), "..", "prisma", "dev.sqlite")
+  return path.join(process.cwd(), "prisma", "template.sqlite");
 }
+
+/* ----------------------------- */
+/* User Database */
+/* ----------------------------- */
 
 export function getDbPath() {
-  const userData = app.getPath("userData")
-  return path.join(userData, "db", "cafeolga.sqlite")
+  return path.join(
+    app.getPath("userData"),
+    "db",
+    "rel.sqlite"
+  );
 }
 
+/* ----------------------------- */
+/* Copy Template */
+/* ----------------------------- */
+
+function ensureDatabaseExists() {
+  const dbPath = getDbPath();
+
+  if (fs.existsSync(dbPath)) {
+    return dbPath;
+  }
+
+  ensureDir(path.dirname(dbPath));
+
+  const template = getTemplateDbPath();
+
+  if (!fs.existsSync(template)) {
+    throw new Error(
+      `Template database not found:\n${template}`
+    );
+  }
+
+  fs.copyFileSync(template, dbPath);
+
+  console.log("Database created from template:");
+  console.log(dbPath);
+
+  return dbPath;
+}
+
+/* ----------------------------- */
+/* Prisma */
+/* ----------------------------- */
+
 export async function getPrisma() {
-  if (prisma) return prisma
-
-  const dbPath = getDbPath()
-  ensureDir(path.dirname(dbPath))
-
-  const isNewDb = !fs.existsSync(dbPath)
-
-  // اگر دیتابیس وجود نداره، از template کپی کن
-  const templatePath = getTemplateDbPath()
-  if (isNewDb && fs.existsSync(templatePath)) {
-    copyIfMissing(templatePath, dbPath)
+  if (prisma) {
+    return prisma;
   }
 
-  // قبل از لود Prisma باید DATABASE_URL ست بشه
-  process.env.DATABASE_URL = `file:${dbPath}`
+  const dbPath = ensureDatabaseExists();
 
-  const { PrismaClient } = await import("@prisma/client")
-  prisma = new PrismaClient()
-
-  // 🔥 اگر جدول وجود نداشت، migration اجرا کن
-  try {
-    await prisma.product.count()
-  } catch (err) {
-    console.log("Running prisma migrate deploy...")
-    try {
-      execSync("npx prisma migrate deploy", {
-        stdio: "inherit",
-      })
-    } catch (e) {
-      console.error("Migration failed:", e)
+  prisma = new PrismaClient({
+    datasources: {
+      db: {
+        url: `file:${dbPath}`
+      }
     }
-  }
+  });
 
-  return prisma
+  return prisma;
 }

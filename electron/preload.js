@@ -14,6 +14,10 @@ contextBridge.exposeInMainWorld("api", {
   inventoryDelete: (id) => ipcRenderer.invoke("inventory:delete", id),
   inventoryUpdate: (data) => ipcRenderer.invoke("inventory:update", data),
 
+  // متدهای جدید دفتر کل انبار
+  inventoryGetTransactions: (itemId) => ipcRenderer.invoke("inventory:getTransactions", itemId),
+  inventoryAddTransaction: (data) => ipcRenderer.invoke("inventory:addTransaction", data),
+
   settingsGet: () => ipcRenderer.invoke("settings:get"),
   settingsSetCafeName: (name) => ipcRenderer.invoke("settings:setCafeName", name),
 
@@ -30,32 +34,20 @@ contextBridge.exposeInMainWorld("api", {
   debtsPartialPay: (id, amount, method) => ipcRenderer.invoke("debts:partialPay", id, amount, method),
   debtsDelete: (id) => ipcRenderer.invoke("debts:delete", id),
 
-  // STAFF
+  // STAFF & SESSIONS
   staffList: () => ipcRenderer.invoke("staff:list"),
-  staffGetById: (id) => ipcRenderer.invoke("staff:getById", id),
   staffCreate: (data) => ipcRenderer.invoke("staff:create", data),
-  staffUpdate: (id, data) => ipcRenderer.invoke("staff:update", id, data),
   staffDelete: (id) => ipcRenderer.invoke("staff:delete", id),
+  staffChargeWallet: (staffId, amount) => ipcRenderer.invoke("staff:chargeWallet", { staffId, amount }),
+  staffUseWallet: (staffId, amount) => ipcRenderer.invoke("staff:useWallet", { staffId, amount }),
+  
+  sessionStart: (staffId, startCash) => ipcRenderer.invoke("session:start", staffId, startCash),
+  sessionEnd: (sessionId) => ipcRenderer.invoke("session:end", sessionId),
+  sessionGetActive: () => ipcRenderer.invoke("session:getActive"),
+  sessionList: () => ipcRenderer.invoke("session:list"),
 
-  // SHIFTS
-  shiftsList: () => ipcRenderer.invoke("shifts:list"),
-  shiftsCreate: (data) => ipcRenderer.invoke("shifts:create", data),
-  shiftsUpdate: (id, data) => ipcRenderer.invoke("shifts:update", id, data),
-  shiftsDelete: (id) => ipcRenderer.invoke("shifts:delete", id),
-
-  // ATTENDANCE
-  attendanceList: (filters) => ipcRenderer.invoke("attendance:list", filters),
-  attendanceCheckIn: (data) => ipcRenderer.invoke("attendance:checkIn", data),
-  attendanceCheckOut: (id) => ipcRenderer.invoke("attendance:checkOut", id),
-  attendanceUpdate: (id, data) => ipcRenderer.invoke("attendance:update", id, data),
-  attendanceDelete: (id) => ipcRenderer.invoke("attendance:delete", id),
-
-  // SALARY
-  salaryList: (filters) => ipcRenderer.invoke("salary:list", filters),
-  salaryCalculate: (staffId, year, month) => ipcRenderer.invoke("salary:calculate", staffId, year, month),
-  salarySave: (data) => ipcRenderer.invoke("salary:save", data),
-  salaryPay: (id) => ipcRenderer.invoke("salary:pay", id),
-  salaryDelete: (id) => ipcRenderer.invoke("salary:delete", id),
+  logsList: () => ipcRenderer.invoke("logs:list"),
+  logsAdd: (staffId, actionType, desc) => ipcRenderer.invoke("logs:add", staffId, actionType, desc),
 
   // AUTH
   login: (username, password) => ipcRenderer.invoke("login", username, password),
@@ -76,6 +68,26 @@ contextBridge.exposeInMainWorld("api", {
   customersCreate: (data) => ipcRenderer.invoke("customers:create", data),
   customersUpdate: (id, data) => ipcRenderer.invoke("customers:update", id, data),
   customersDelete: (id) => ipcRenderer.invoke("customers:delete", id),
+
+  // EXPENSES (هزینه‌ها)
+  expensesList: (filters) => ipcRenderer.invoke("expenses:list", filters),
+  expensesCreate: (data) => ipcRenderer.invoke("expenses:create", data),
+  expensesDelete: (id) => ipcRenderer.invoke("expenses:delete", id),
+  expensesGetReport: (filters) => ipcRenderer.invoke("expenses:getReport", filters),
+
+  // INCOMES (درآمدها)
+  incomesList: (filters) => ipcRenderer.invoke("incomes:list", filters),
+  incomesCreate: (data) => ipcRenderer.invoke("incomes:create", data),
+  incomesDelete: (id) => ipcRenderer.invoke("incomes:delete", id),
+  incomesGetReport: (filters) => ipcRenderer.invoke("incomes:getReport", filters),
+
+
+  // PETTY CASH (تنخواه)
+  pettyCashList: (filters) => ipcRenderer.invoke("pettyCash:list", filters),
+  pettyCashCreate: (data) => ipcRenderer.invoke("pettyCash:create", data),
+  pettyCashDelete: (id) => ipcRenderer.invoke("pettyCash:delete", id),
+
+
 
   closeApp: () => ipcRenderer.send("app:close"),
 });

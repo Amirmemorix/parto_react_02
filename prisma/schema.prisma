@@ -1,0 +1,275 @@
+datasource db {
+  provider = "sqlite"
+  url = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum InventoryUnit {
+  COUNT
+  KG
+}
+
+// ============== مدل‌های احراز هویت ==============
+
+model User {
+  id        Int      @id @default(autoincrement())
+  username  String   @unique
+  password  String
+  fullName  String
+  role      String   @default("admin") // admin, manager, viewer
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  sessions  Session[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  token     String   @unique
+  isActive  Boolean  @default(true)
+  loginAt   DateTime @default(now())
+  logoutAt  DateTime?
+  createdAt DateTime @default(now())
+  
+  @@index([token])
+  @@index([userId])
+}
+
+model AppSettings {
+  id       Int     @id @default(autoincrement())
+  cafeName String?
+}
+
+model ProductCategory {
+  id        Int       @id @default(autoincrement())
+  name      String    @unique
+  sortOrder Int       @default(0)
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+
+  products  Product[]
+}
+
+model Product {
+  id         Int              @id @default(autoincrement())
+  name       String
+  sku        String?          @unique
+  price      Int
+  stock      Int              @default(0)
+  createdAt  DateTime         @default(now())
+
+  categoryId Int?
+  category   ProductCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  recipes    ProductRecipe[]
+}
+model InventoryItem {
+  id             Int                  @id @default(autoincrement())
+  name           String
+  unit           InventoryUnit
+  sellingPrice   Int                  @default(0)
+  minStock       Float                @default(0)
+  averageCost    Float                @default(0) // 👈 برای ذخیره قیمت میانگین خرید
+  createdAt      DateTime             @default(now())
+  
+  recipes        ProductRecipe[]
+  transactions   InventoryTransaction[]
+}
+
+model InventoryTransaction {
+  id              Int           @id @default(autoincrement())
+  inventoryItemId Int
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  type            String        // "IN" یا "OUT"
+  quantityCount   BigInt?       
+  quantityGrams   BigInt?
+  purchasePrice   Float?        // 👈 برای ثبت قیمت در لحظه خرید (فقط برای تراکنش‌های IN)
+  description     String?       
+  createdAt       DateTime      @default(now())
+
+  @@index([inventoryItemId])
+}
+
+// ✅ فقط یک بار مدل ProductRecipe را تعریف کنید
+model ProductRecipe {
+  id        Int         @id @default(autoincrement())
+  
+  productId Int
+  product   Product     @relation(fields: [productId], references: [id])
+
+  inventoryItemId Int
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+
+  requiredAmount BigInt
+  isOverhead Boolean @default(false)
+  isOptional Boolean @default(false)   // ✅ مواد اختیاری
+  
+  @@unique([productId, inventoryItemId])
+}
+
+model Debt {
+  id          Int      @id @default(autoincrement())
+  customerId  Int?
+  customer    Customer? @relation(fields: [customerId], references: [id])
+  customerName String   // نام مشتری
+  phone       String?   // شماره تماس (اختیاری)
+  amount      Int      // مبلغ کل نسیه
+  paidAmount  Int      @default(0) // مبلغ تسویه شده
+  remainingAmount Int   // مبلغ باقی‌مانده (با @updatedAt به‌روز می‌شود)
+  description String?   // توضیحات (مثلاً بابت چه خریدهایی)
+  items       String?   // JSON آیتم‌های خریداری شده
+  status      String   @default("active") // active, partially_paid, paid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("debts")
+}
+
+// ============== مدیریت کارکنان و صندوقداران ==============
+model Staff {
+  id          Int           @id @default(autoincrement())
+  fullName    String        
+  phone       String?       
+  nationalId  String?       
+  address     String?       
+  walletBalance Int         @default(0) // 👈 اضافه شدن فیلد کیف پول دائمی/ماهانه کارمند
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  sessions    WorkSession[] 
+  logs        ActivityLog[] 
+}
+
+// ============== مدیریت شیفت و کیف پول (Session) ==============
+model WorkSession {
+  id          Int       @id @default(autoincrement())
+  staffId     Int
+  staff       Staff     @relation(fields: [staffId], references: [id])
+  
+  startTime   DateTime  @default(now())
+  endTime     DateTime?
+  
+  startCash   Int       @default(0) // کیف پول / موجودی صندوق اول شیفت
+  endCash     Int?      // پولی که موقع بستن شیفت تحویل میده
+  workHours   Float?    // کل ساعت کارکرد در این شیفت
+  
+  status      String    @default("OPEN") // "OPEN" یا "CLOSED"
+  createdAt   DateTime  @default(now())
+}
+
+// ============== لاگ فعالیت‌های سیستم (Audit) ==============
+model ActivityLog {
+  id          Int      @id @default(autoincrement())
+  staffId     Int
+  staff       Staff    @relation(fields: [staffId], references: [id])
+  
+  actionType  String   // نوع کار (مثلا: "فروش"، "انبار"، "محصول")
+  description String   // شرح دقیق (مثلا: "افزودن 5 کیلو قهوه به انبار")
+  createdAt   DateTime @default(now())
+}
+
+// ============== مدل‌های فروش (برای گزارشات) ==============
+
+model Sale {
+  id            Int       @id @default(autoincrement())
+  customerId    Int?
+  invoiceNumber String    @unique
+  totalAmount   Int
+  paymentMethod String    // cash, card, cart, debt
+  customerName  String?   // برای نسیه‌ها
+  shiftId       Int?      // شیفت ثبت فروش
+  shiftName     String?   // نام شیفت (برای گزارش)
+  cashierName   String?   // نام کاربر ثبت‌کننده
+  items         String?   // JSON آیتم‌ها (برای پشتیبان)
+  createdAt     DateTime  @default(now())
+  
+  saleItems     SaleItem[]
+}
+
+model SaleItem {
+  id        Int      @id @default(autoincrement())
+  saleId    Int
+  sale      Sale     @relation(fields: [saleId], references: [id])
+  productId Int?
+  name      String
+  quantity  Float
+  price     Int
+  total     Int
+  type      String   // "product" یا "inventory"
+  createdAt DateTime @default(now())
+}
+
+// ============== مدل‌های مدیریت مشتریان (CRM) ==============
+
+model Customer {
+  id            Int       @id @default(autoincrement())
+  fullName      String
+  phone         String    @unique
+  email         String?
+  address       String?
+  birthDate     DateTime?
+  level         String    @default("bronze") // bronze, silver, gold, diamond
+  discount      Int       @default(0) // درصد تخفیف
+  totalSpent    Int       @default(0) // کل خرید
+  totalOrders   Int       @default(0) // تعداد سفارشات
+  lastPurchase  DateTime?
+  note          String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  debts         Debt[]
+  purchases     CustomerPurchase[]
+}
+
+// خریدهای مشتری (برای تاریخچه)
+model CustomerPurchase {
+  id            Int       @id @default(autoincrement())
+  customerId    Int
+  customer      Customer  @relation(fields: [customerId], references: [id])
+  saleId        Int?      // ارجاع به فاکتور
+  amount        Int       // مبلغ خرید
+  discountUsed  Int       @default(0) // تخفیف اعمال شده
+  createdAt     DateTime  @default(now())
+}
+
+// ============== مدل مدیریت هزینه‌های جاری ==============
+model Expense {
+  id          Int      @id @default(autoincrement())
+  amount      Int      
+  category    String   
+  description String?  
+  date        DateTime @default(now()) // 👈 اضافه کردن تاریخ اختصاصی
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ============== مدل مدیریت درآمدهای جانبی ==============
+model Income {
+  id          Int      @id @default(autoincrement())
+  amount      Int      // مبلغ درآمد به تومان
+  category    String   // دسته‌بندی (مثلاً: خدمات مشاوره، ایونت، فروش متفرقه)
+  description String?  // توضیحات
+  date        DateTime @default(now()) // 👈 تاریخ اختصاصی برای فیلتر کردن
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ============== مدل تنخواه‌گردان ==============
+model PettyCash {
+  id          Int      @id @default(autoincrement())
+  type        String   // نوع تراکنش: "CHARGE" (شارژ) یا "EXPENSE" (هزینه)
+  amount      Int      // مبلغ
+  category    String?  // دسته‌بندی (برای هزینه‌ها)
+  description String?  // توضیحات
+  date        DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

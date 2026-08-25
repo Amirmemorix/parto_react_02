@@ -5,6 +5,7 @@ module.exports = {
   packagerConfig: {
     name: "Parto",
     icon: "./public/icon", // آیکون برنامه
+    electronZipDir: "E:/electron-cache",
     asar: {
       // این خط برای جلوگیری از کرش کردن Prisma در نسخه نهایی حیاتی است
       unpack: "**/node_modules/{@prisma/client,.prisma}/**"

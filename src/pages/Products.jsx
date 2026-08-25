@@ -9,9 +9,20 @@ function formatMoney(amount) {
   return `${Number(amount || 0).toLocaleString("fa-IR")} تومان`
 }
 
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = reject
+
+    reader.readAsDataURL(file)
+  })
+}
+
 export default function Products() {
-  const { logAction } = useOutletContext() || {} 
-  
+  const { logAction } = useOutletContext() || {}
+
   const [products, setProducts] = useState([])
   const [inventory, setInventory] = useState([])
   const [loading, setLoading] = useState(false)
@@ -22,8 +33,16 @@ export default function Products() {
   const [editId, setEditId] = useState(null)
 
   // Form data
-  const [formData, setFormData] = useState({ name: "", sku: "", price: "" })
-  const [profitMargin, setProfitMargin] = useState("") 
+  const [formData, setFormData] = useState({
+    name: "",
+    sku: "",
+    price: "",
+    categoryId: "",
+    image: ""
+  })
+
+  const [categories, setCategories] = useState([])
+  const [profitMargin, setProfitMargin] = useState("")
 
   // Recipe items (مواد اولیه)
   const [recipeItems, setRecipeItems] = useState([])
@@ -45,6 +64,15 @@ export default function Products() {
     }
   }
 
+  async function loadCategories() {
+    try {
+      const res = await window.api.categoriesList()
+      setCategories(res || [])
+    } catch (err) {
+      console.error("خطا در دریافت دسته‌بندی‌ها", err)
+    }
+  }
+
   async function loadInventory() {
     try {
       const res = await window.api.inventoryList()
@@ -59,6 +87,7 @@ export default function Products() {
   useEffect(() => {
     loadProducts()
     loadInventory()
+    loadCategories()
   }, [])
 
   // ================= COST CALCULATION ENGINE =================
@@ -72,7 +101,7 @@ export default function Products() {
 
       const unitCost = Number(invItem.sellingPrice || 0)
       const actualCost = invItem.unit === "KG" ? (qty / 1000) * unitCost : qty * unitCost
-      
+
       return sum + actualCost
     }, 0)
   }, [recipeItems, inventory])
@@ -80,7 +109,7 @@ export default function Products() {
   function handlePriceChange(val) {
     const newPrice = val.replace(/\D/g, '')
     setFormData(p => ({ ...p, price: newPrice }))
-    
+
     const priceNum = Number(newPrice)
     if (priceNum > 0 && totalCost > 0) {
       const margin = ((priceNum - totalCost) / totalCost) * 100
@@ -105,7 +134,7 @@ export default function Products() {
   // ================= MODAL HANDLERS =================
   function openAdd() {
     setMode("add")
-    setFormData({ name: "", sku: "", price: "" })
+    setFormData({ name: "", sku: "", price: "", categoryId: "", image: "" })
     setProfitMargin("")
     setRecipeItems([])
     setIsOpen(true)
@@ -118,6 +147,10 @@ export default function Products() {
       name: product.name,
       sku: product.sku || "",
       price: String(product.price),
+      categoryId: product.categoryId
+        ? String(product.categoryId)
+        : "",
+      image: product.image || ""
     })
 
     try {
@@ -129,11 +162,11 @@ export default function Products() {
         isOptional: recipe.isOptional || false,
       }))
       setRecipeItems(mappedRecipes)
-      
+
       setTimeout(() => {
         const currentPrice = Number(product.price)
         if (currentPrice > 0) {
-           setFormData(p => ({ ...p, price: String(currentPrice) }))
+          setFormData(p => ({ ...p, price: String(currentPrice) }))
         }
       }, 100)
     } catch (err) {
@@ -183,15 +216,31 @@ export default function Products() {
       let productId = editId
 
       if (mode === "add") {
-        const newProduct = await window.api.productsCreate({ name, sku: formData.sku.trim() || null, price })
+        const newProduct = await window.api.productsCreate({
+  name,
+  sku: formData.sku.trim() || null,
+  price,
+  categoryId: formData.categoryId
+    ? Number(formData.categoryId)
+    : null,
+  image: formData.image || null
+})
         productId = newProduct.id
-        
+
         if (logAction) {
           await logAction("محصول", `تعریف محصول جدید: «${name}» با قیمت فروش ${formatMoney(price)}`)
         }
       } else {
-        await window.api.productsUpdate(editId, { name, sku: formData.sku.trim() || null, price })
-        
+        await window.api.productsUpdate(editId, {
+  name,
+  sku: formData.sku.trim() || null,
+  price,
+  categoryId: formData.categoryId
+    ? Number(formData.categoryId)
+    : null,
+  image: formData.image || null
+})
+
         if (logAction) {
           await logAction("محصول", `ویرایش مشخصات یا قیمت محصول: «${name}» به قیمت جدید ${formatMoney(price)}`)
         }
@@ -240,7 +289,7 @@ export default function Products() {
         try { await window.api.recipeDelete(recipe.id) } catch (e) { }
       }
       await window.api.productsDelete(deleteTarget.id)
-      
+
       if (logAction) {
         await logAction("محصول", `حذف کامل محصول منو: «${pName}» به همراه فرمولاسیون رسپی مرتبط`)
       }
@@ -258,8 +307,8 @@ export default function Products() {
 
   useEffect(() => {
     if (totalCost > 0 && formData.price) {
-        const margin = ((Number(formData.price) - totalCost) / totalCost) * 100
-        setProfitMargin(Math.round(margin).toString())
+      const margin = ((Number(formData.price) - totalCost) / totalCost) * 100
+      setProfitMargin(Math.round(margin).toString())
     }
   }, [totalCost])
 
@@ -282,6 +331,54 @@ export default function Products() {
         >
           + تعریف محصول جدید
         </button>
+        <button
+  onClick={async () => {
+    const result = await Swal.fire({
+      title: "دسته‌بندی جدید",
+      input: "text",
+      inputPlaceholder: "مثلاً قهوه",
+      showCancelButton: true,
+      confirmButtonText: "ایجاد",
+      cancelButtonText: "انصراف",
+      background: "#18181b",
+      color: "#fff"
+    })
+
+    if (!result.isConfirmed) return
+
+    const name = result.value?.trim()
+
+    if (!name) return
+
+    try {
+      await window.api.categoriesCreate({
+        name
+      })
+
+      await loadCategories()
+
+      Swal.fire({
+        icon: "success",
+        title: "دسته‌بندی ایجاد شد",
+        timer: 1200,
+        showConfirmButton: false,
+        background: "#18181b",
+        color: "#fff"
+      })
+    } catch (err) {
+      Swal.fire({
+        icon: "error",
+        title: "خطا",
+        text: err.message,
+        background: "#18181b",
+        color: "#fff"
+      })
+    }
+  }}
+  className="px-5 py-2.5 rounded-2xl bg-purple-600 hover:bg-purple-500 text-white text-sm font-bold transition-all"
+>
+  + دسته‌بندی
+</button>
       </div>
 
       {/* PRODUCTS TABLE */}
@@ -359,7 +456,7 @@ export default function Products() {
             </div>
 
             <div className="p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 max-h-[70vh] overflow-y-auto no-scrollbar">
-              
+
               {/* بخش سمت راست: فرمولاسیون */}
               <div className="lg:col-span-8 space-y-8">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -382,6 +479,112 @@ export default function Products() {
                     />
                   </div>
                 </div>
+
+                <div className="sm:col-span-2">
+  <label className="block text-xs font-medium text-zinc-400 mb-2">
+    تصویر محصول
+  </label>
+
+  <div className="flex flex-col sm:flex-row gap-4 items-start">
+
+    <div className="w-28 h-28 rounded-2xl overflow-hidden border border-white/10 bg-white/5 flex items-center justify-center">
+      {formData.image ? (
+        <img
+          src={formData.image}
+          alt={formData.name}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <span className="text-3xl opacity-30">☕</span>
+      )}
+    </div>
+
+    <div className="flex-1 space-y-2">
+
+      <input
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={async (e) => {
+          const file = e.target.files?.[0]
+
+          if (!file) return
+
+          if (file.size > 2 * 1024 * 1024) {
+            Swal.fire({
+              icon: "warning",
+              title: "حجم تصویر زیاد است",
+              text: "حداکثر حجم تصویر 2MB است",
+              background: "#18181b",
+              color: "#fff"
+            })
+
+            e.target.value = ""
+            return
+          }
+
+          try {
+            const image = await fileToDataUrl(file)
+
+            setFormData(prev => ({
+              ...prev,
+              image
+            }))
+          } catch (err) {
+            console.error(err)
+          }
+        }}
+        className="w-full rounded-2xl bg-white/5 border border-white/10 px-4 py-3 text-white text-sm"
+      />
+
+      {formData.image && (
+        <button
+          type="button"
+          onClick={() =>
+            setFormData(prev => ({
+              ...prev,
+              image: ""
+            }))
+          }
+          className="text-xs text-red-400 hover:text-red-300"
+        >
+          حذف تصویر
+        </button>
+      )}
+
+    </div>
+  </div>
+</div>
+
+<div>
+  <label className="block text-xs font-medium text-zinc-400 mb-2">
+    دسته‌بندی محصول
+  </label>
+
+  <select
+    value={formData.categoryId}
+    onChange={(e) =>
+      setFormData(prev => ({
+        ...prev,
+        categoryId: e.target.value
+      }))
+    }
+    className="w-full rounded-2xl bg-white/5 border border-white/10 px-4 py-3.5 text-white outline-none focus:border-blue-500/50 text-sm"
+  >
+    <option value="" className="bg-zinc-900">
+      بدون دسته‌بندی
+    </option>
+
+    {categories.map(category => (
+      <option
+        key={category.id}
+        value={category.id}
+        className="bg-zinc-900"
+      >
+        {category.name}
+      </option>
+    ))}
+  </select>
+</div>
 
                 <div className="rounded-3xl border border-white/5 bg-white/[0.01] p-6 relative">
                   <div className="flex items-center justify-between mb-6">
@@ -409,7 +612,7 @@ export default function Products() {
                       const isKg = item.unit === "KG"
                       return (
                         <div key={index} className="flex flex-col sm:flex-row gap-3 items-center bg-black/40 border border-white/5 rounded-2xl p-3 relative group transition-colors hover:bg-black/60">
-                          
+
                           {/* انتخاب کالا */}
                           <div className="w-full sm:flex-1 relative">
                             <select
@@ -514,7 +717,7 @@ export default function Products() {
                         className="w-full rounded-2xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-4 text-emerald-300 font-black outline-none focus:border-emerald-500 focus:bg-emerald-500/20 transition-all text-xl font-mono text-center shadow-inner"
                       />
                     </div>
-                    
+
                     {totalCost > 0 && Number(formData.price) > totalCost && (
                       <div className="mt-4 text-center p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/10">
                         <span className="text-[11px] text-zinc-400">سود خالص هر سفارش: </span>

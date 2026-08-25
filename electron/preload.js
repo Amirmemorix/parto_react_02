@@ -11,6 +11,12 @@ contextBridge.exposeInMainWorld("api", {
   productsCreate: (data) => ipcRenderer.invoke("products:create", data),
   productsDelete: (id) => ipcRenderer.invoke("products:delete", id),
 
+  // PRODUCT CATEGORIES
+  categoriesList: () =>ipcRenderer.invoke("categories:list"),
+  categoriesCreate: (data) => ipcRenderer.invoke("categories:create", data),
+  categoriesUpdate: (id, data) => ipcRenderer.invoke("categories:update", id, data),
+  categoriesDelete: (id) => ipcRenderer.invoke("categories:delete", id),
+
   inventoryList: () => ipcRenderer.invoke("inventory:list"),
   inventoryCreate: (data) => ipcRenderer.invoke("inventory:create", data),
   inventoryDelete: (id) => ipcRenderer.invoke("inventory:delete", id),
@@ -42,7 +48,7 @@ contextBridge.exposeInMainWorld("api", {
   staffDelete: (id) => ipcRenderer.invoke("staff:delete", id),
   staffChargeWallet: (staffId, amount) => ipcRenderer.invoke("staff:chargeWallet", { staffId, amount }),
   staffUseWallet: (staffId, amount) => ipcRenderer.invoke("staff:useWallet", { staffId, amount }),
-  
+
   sessionStart: (staffId, startCash) => ipcRenderer.invoke("session:start", staffId, startCash),
   sessionEnd: (sessionId) => ipcRenderer.invoke("session:end", sessionId),
   sessionGetActive: () => ipcRenderer.invoke("session:getActive"),

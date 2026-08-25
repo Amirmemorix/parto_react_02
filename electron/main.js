@@ -38,7 +38,7 @@ function createWindow() {
     icon: path.join(__dirname, '../public/icon.ico'),
     width: 2560,
     height: 1440,
-    fullscreen: true,
+    fullscreen: false,
     webPreferences: {
       // تغییر مسیر برای هماهنگی با Vite در نسخه بیلد شده
       preload: path.join(__dirname, '../electron/preload.js'),
@@ -153,42 +153,153 @@ ipcMain.handle('db:info', async () => {
   return { ok: true, dbPath: getDbPath(), productCount }
 })
 
-ipcMain.handle('products:list', async () => {
-  const prisma = await getPrisma()
-  return prisma.product.findMany({ orderBy: { id: 'desc' } })
-})
+// ============== PRODUCT CATEGORIES ==============
 
-ipcMain.handle('products:create', async (_e, data) => {
+ipcMain.handle("categories:list", async () => {
   const prisma = await getPrisma()
-  return prisma.product.create({
-    data: {
-      name: String(data?.name ?? '').trim(),
-      sku: data?.sku ? String(data.sku).trim() : null,
-      price: Number(data?.price ?? 0),
+
+  return prisma.productCategory.findMany({
+    where: {
+      isActive: true
     },
+    orderBy: [
+      { sortOrder: "asc" },
+      { id: "asc" }
+    ]
   })
 })
 
-ipcMain.handle('products:delete', async (_e, id) => {
+ipcMain.handle("categories:create", async (_e, data) => {
   const prisma = await getPrisma()
-  return prisma.product.delete({ where: { id: Number(id) } })
-})
 
-// products:getById
-ipcMain.handle('products:getById', async (_e, id) => {
-  const prisma = await getPrisma()
-  return prisma.product.findUnique({ where: { id: Number(id) } })
-})
+  const name = String(data?.name ?? "").trim()
 
-// products:update
-ipcMain.handle('products:update', async (_e, id, data) => {
-  const prisma = await getPrisma()
-  return prisma.product.update({
-    where: { id: Number(id) },
+  if (!name) {
+    throw new Error("نام دسته‌بندی الزامی است")
+  }
+
+  return prisma.productCategory.create({
     data: {
-      name: String(data?.name ?? '').trim(),
+      name,
+      sortOrder: Number(data?.sortOrder ?? 0),
+      isActive: true
+    }
+  })
+})
+
+ipcMain.handle("categories:update", async (_e, id, data) => {
+  const prisma = await getPrisma()
+
+  const name = String(data?.name ?? "").trim()
+
+  if (!name) {
+    throw new Error("نام دسته‌بندی الزامی است")
+  }
+
+  return prisma.productCategory.update({
+    where: {
+      id: Number(id)
+    },
+    data: {
+      name,
+      sortOrder: Number(data?.sortOrder ?? 0)
+    }
+  })
+})
+
+ipcMain.handle("categories:delete", async (_e, id) => {
+  const prisma = await getPrisma()
+
+  return prisma.productCategory.update({
+    where: {
+      id: Number(id)
+    },
+    data: {
+      isActive: false
+    }
+  })
+})
+
+
+// ============== PRODUCTS ==============
+
+ipcMain.handle("products:list", async () => {
+  const prisma = await getPrisma()
+
+  return prisma.product.findMany({
+    orderBy: {
+      id: "desc"
+    },
+    include: {
+      category: true
+    }
+  })
+})
+
+ipcMain.handle("products:create", async (_e, data) => {
+  const prisma = await getPrisma()
+
+  return prisma.product.create({
+    data: {
+      name: String(data?.name ?? "").trim(),
       sku: data?.sku ? String(data.sku).trim() : null,
       price: Number(data?.price ?? 0),
+
+      categoryId: data?.categoryId
+        ? Number(data.categoryId)
+        : null,
+
+      image: data?.image || null
+    },
+    include: {
+      category: true
+    }
+  })
+})
+
+ipcMain.handle("products:delete", async (_e, id) => {
+  const prisma = await getPrisma()
+
+  return prisma.product.delete({
+    where: {
+      id: Number(id)
+    }
+  })
+})
+
+ipcMain.handle("products:getById", async (_e, id) => {
+  const prisma = await getPrisma()
+
+  return prisma.product.findUnique({
+    where: {
+      id: Number(id)
+    },
+    include: {
+      category: true
+    }
+  })
+})
+
+ipcMain.handle("products:update", async (_e, id, data) => {
+  const prisma = await getPrisma()
+
+  return prisma.product.update({
+    where: {
+      id: Number(id)
+    },
+    data: {
+      name: String(data?.name ?? "").trim(),
+      sku: data?.sku ? String(data.sku).trim() : null,
+      price: Number(data?.price ?? 0),
+
+      categoryId: data?.categoryId
+        ? Number(data.categoryId)
+        : null,
+
+      image: data?.image || null
+    },
+    include: {
+      category: true
     }
   })
 })
